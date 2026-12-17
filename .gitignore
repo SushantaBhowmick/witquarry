@@ -1,0 +1,45 @@
+.env
+.env.local
+.env.development.local
+.env.test.local
+.env.production.local
+.env.development
+.env.test
+.env.production
+.env.local
+.env.development.local
+.env.test.local
+.env.production.local
+
+
+/docs
+docs/
+prompts/
+docs/*
+prompts/*
+
+
+# Dependencies
+node_modules/
+
+# Build outputs
+.next/
+dist/
+coverage/
+*.tsbuildinfo
+
+# Environment and secrets
+.env
+.env.*
+!.env.example
+
+# Generated Prisma client
+packages/database/src/generated/
+
+# Logs and local assets
+*.log
+uploads/
+
+# OS files
+.DS_Store
+Thumbs.db

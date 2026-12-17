@@ -1,0 +1,32 @@
+import { Module } from '@nestjs/common';
+import { APP_FILTER, APP_INTERCEPTOR, APP_PIPE } from '@nestjs/core';
+import { ApiExceptionFilter } from './common/api-exception.filter.js';
+import { HttpLoggingInterceptor } from './common/http-logging.interceptor.js';
+import { LoggingModule } from './common/logging.module.js';
+import { ResponseInterceptor } from './common/response.js';
+import { createValidationPipe } from './common/validation.js';
+import { DatabaseModule } from './database/database.module.js';
+import { HealthModule } from './health/health.module.js';
+
+@Module({
+  imports: [LoggingModule, DatabaseModule, HealthModule],
+  providers: [
+    {
+      provide: APP_PIPE,
+      useFactory: () => createValidationPipe(),
+    },
+    {
+      provide: APP_INTERCEPTOR,
+      useClass: HttpLoggingInterceptor,
+    },
+    {
+      provide: APP_INTERCEPTOR,
+      useClass: ResponseInterceptor,
+    },
+    {
+      provide: APP_FILTER,
+      useClass: ApiExceptionFilter,
+    },
+  ],
+})
+export class AppModule {}
