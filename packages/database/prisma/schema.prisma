@@ -16,15 +16,247 @@ enum UserStatus {
   DELETED
 }
 
+enum MfaChallengePurpose {
+  ENROLL
+  LOGIN
+}
+
 model User {
   id              String     @id @default(uuid()) @db.Uuid
   email           String     @unique @db.VarChar(320)
+  emailNormalized String     @unique @db.VarChar(320)
   passwordHash    String?
   emailVerifiedAt DateTime?  @db.Timestamptz(3)
   status          UserStatus @default(PENDING)
   locale          String     @default("en") @db.VarChar(16)
+  authVersion     Int        @default(0)
   createdAt       DateTime   @default(now()) @db.Timestamptz(3)
   updatedAt       DateTime   @updatedAt @db.Timestamptz(3)
 
+  roleGrants             UserRole[]               @relation("UserRoleSubject")
+  grantedRoles           UserRole[]               @relation("UserRoleGrantor")
+  sessions               Session[]
+  externalIdentities     ExternalIdentity[]
+  emailVerificationTokens EmailVerificationToken[]
+  passwordResetTokens    PasswordResetToken[]
+  mfaCredential          MfaCredential?
+  mfaRecoveryCodes       MfaRecoveryCode[]
+  mfaChallenges          MfaChallenge[]
+  oauthTransactions      OAuthTransaction[]
+  auditEvents            AuditEvent[]             @relation("AuditActor")
+
   @@map("users")
+}
+
+model Role {
+  id          String   @id @default(uuid()) @db.Uuid
+  key         String   @unique @db.VarChar(64)
+  description String   @db.VarChar(200)
+  createdAt   DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime @updatedAt @db.Timestamptz(3)
+
+  grants      UserRole[]
+  permissions RolePermission[]
+
+  @@map("roles")
+}
+
+model Permission {
+  id          String   @id @default(uuid()) @db.Uuid
+  key         String   @unique @db.VarChar(80)
+  description String   @db.VarChar(200)
+  createdAt   DateTime @default(now()) @db.Timestamptz(3)
+
+  roles RolePermission[]
+
+  @@map("permissions")
+}
+
+/// Active unscoped grants are unique via user_roles_one_active_grant in SQL.
+model UserRole {
+  id        String    @id @default(uuid()) @db.Uuid
+  userId    String    @db.Uuid
+  roleId    String    @db.Uuid
+  grantorId String?   @db.Uuid
+  scopeType String?   @db.VarChar(32)
+  scopeId   String?   @db.VarChar(64)
+  createdAt DateTime  @default(now()) @db.Timestamptz(3)
+  revokedAt DateTime? @db.Timestamptz(3)
+
+  user    User  @relation("UserRoleSubject", fields: [userId], references: [id], onDelete: Cascade)
+  role    Role  @relation(fields: [roleId], references: [id], onDelete: Restrict)
+  grantor User? @relation("UserRoleGrantor", fields: [grantorId], references: [id], onDelete: SetNull)
+
+  @@index([userId, revokedAt])
+  @@index([roleId])
+  @@map("user_roles")
+}
+
+model RolePermission {
+  roleId       String @db.Uuid
+  permissionId String @db.Uuid
+
+  role       Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@id([roleId, permissionId])
+  @@map("role_permissions")
+}
+
+model Session {
+  id                String    @id @default(uuid()) @db.Uuid
+  userId            String    @db.Uuid
+  authVersion       Int
+  createdAt         DateTime  @default(now()) @db.Timestamptz(3)
+  lastActivityAt    DateTime  @default(now()) @db.Timestamptz(3)
+  idleExpiresAt     DateTime  @db.Timestamptz(3)
+  absoluteExpiresAt DateTime  @db.Timestamptz(3)
+  revokedAt         DateTime? @db.Timestamptz(3)
+  mfaVerifiedAt     DateTime? @db.Timestamptz(3)
+  reauthenticatedAt DateTime? @db.Timestamptz(3)
+  csrfTokenHash     String    @db.Char(64)
+  deviceLabel       String    @db.VarChar(120)
+  userAgent         String    @db.VarChar(200)
+
+  user          User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  refreshTokens RefreshToken[]
+
+  @@index([userId, revokedAt])
+  @@map("sessions")
+}
+
+model RefreshToken {
+  id         String    @id @default(uuid()) @db.Uuid
+  sessionId  String    @db.Uuid
+  parentId   String?   @db.Uuid
+  tokenHash  String    @unique @db.Char(64)
+  issuedAt   DateTime  @default(now()) @db.Timestamptz(3)
+  expiresAt  DateTime  @db.Timestamptz(3)
+  consumedAt DateTime? @db.Timestamptz(3)
+  revokedAt  DateTime? @db.Timestamptz(3)
+
+  session  Session        @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  parent   RefreshToken?  @relation("RefreshFamily", fields: [parentId], references: [id], onDelete: SetNull)
+  children RefreshToken[] @relation("RefreshFamily")
+
+  @@index([sessionId])
+  @@map("refresh_tokens")
+}
+
+model ExternalIdentity {
+  id       String   @id @default(uuid()) @db.Uuid
+  userId   String   @db.Uuid
+  provider String   @db.VarChar(32)
+  subject  String   @db.VarChar(255)
+  email    String   @db.VarChar(320)
+  linkedAt DateTime @default(now()) @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, subject])
+  @@unique([userId, provider])
+  @@map("external_identities")
+}
+
+model EmailVerificationToken {
+  id         String    @id @default(uuid()) @db.Uuid
+  userId     String    @db.Uuid
+  tokenHash  String    @unique @db.Char(64)
+  expiresAt  DateTime  @db.Timestamptz(3)
+  consumedAt DateTime? @db.Timestamptz(3)
+  createdAt  DateTime  @default(now()) @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("email_verification_tokens")
+}
+
+model PasswordResetToken {
+  id         String    @id @default(uuid()) @db.Uuid
+  userId     String    @db.Uuid
+  tokenHash  String    @unique @db.Char(64)
+  expiresAt  DateTime  @db.Timestamptz(3)
+  consumedAt DateTime? @db.Timestamptz(3)
+  createdAt  DateTime  @default(now()) @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("password_reset_tokens")
+}
+
+model MfaCredential {
+  id               String   @id @default(uuid()) @db.Uuid
+  userId           String   @unique @db.Uuid
+  secretCiphertext String
+  lastAcceptedStep Int?
+  createdAt        DateTime @default(now()) @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("mfa_credentials")
+}
+
+model MfaRecoveryCode {
+  id         String    @id @default(uuid()) @db.Uuid
+  userId     String    @db.Uuid
+  codeHash   String    @unique @db.Char(64)
+  consumedAt DateTime? @db.Timestamptz(3)
+  createdAt  DateTime  @default(now()) @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("mfa_recovery_codes")
+}
+
+model MfaChallenge {
+  id               String              @id @default(uuid()) @db.Uuid
+  userId           String              @db.Uuid
+  purpose          MfaChallengePurpose
+  secretCiphertext String?
+  tokenHash        String              @unique @db.Char(64)
+  expiresAt        DateTime            @db.Timestamptz(3)
+  consumedAt       DateTime?           @db.Timestamptz(3)
+  attempts         Int                 @default(0)
+  createdAt        DateTime            @default(now()) @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("mfa_challenges")
+}
+
+model OAuthTransaction {
+  id                     String    @id @default(uuid()) @db.Uuid
+  userId                 String?   @db.Uuid
+  stateHash              String    @unique @db.Char(64)
+  codeVerifierCiphertext String
+  nonceHash              String    @db.Char(64)
+  expiresAt              DateTime  @db.Timestamptz(3)
+  consumedAt             DateTime? @db.Timestamptz(3)
+  createdAt              DateTime  @default(now()) @db.Timestamptz(3)
+
+  user User? @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("oauth_transactions")
+}
+
+model AuditEvent {
+  id         String   @id @default(uuid()) @db.Uuid
+  actorId    String?  @db.Uuid
+  action     String   @db.VarChar(80)
+  targetType String   @db.VarChar(40)
+  targetId   String?  @db.VarChar(64)
+  metadata   Json?
+  requestId  String?  @db.VarChar(64)
+  createdAt  DateTime @default(now()) @db.Timestamptz(3)
+
+  actor User? @relation("AuditActor", fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([actorId, createdAt])
+  @@index([action, createdAt])
+  @@map("audit_events")
 }

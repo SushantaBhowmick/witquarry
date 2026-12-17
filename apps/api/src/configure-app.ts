@@ -1,4 +1,5 @@
 import type { NestExpressApplication } from '@nestjs/platform-express';
+import type { NextFunction, Request, Response } from 'express';
 import helmet from 'helmet';
 import { AppConfigService } from './config/app-config.service.js';
 import { AppLogger } from './common/logging.js';
@@ -20,6 +21,14 @@ export function configureApp(app: NestExpressApplication): void {
   server.set('trust proxy', false);
 
   app.use(bindRequestContext);
+  app.use((request: Request, response: Response, next: NextFunction) => {
+    const url = request.originalUrl ?? request.url;
+    if (url.startsWith('/api/v1/auth')) {
+      response.setHeader('Cache-Control', 'private, no-store');
+      response.setHeader('Pragma', 'no-cache');
+    }
+    next();
+  });
   app.use(
     helmet(config.swaggerEnabled ? { contentSecurityPolicy: false } : {}),
   );

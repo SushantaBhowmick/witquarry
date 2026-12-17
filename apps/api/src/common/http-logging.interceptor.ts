@@ -11,7 +11,7 @@ import type { Request } from 'express';
 import { mapException } from './api-exception.filter.js';
 import { AppLogger } from './logging.js';
 import { readRequestId, type RequestWithId } from './request-context.js';
-import { resolveStatusCode } from './response.js';
+import { loggedStatus } from './response.js';
 
 @Injectable()
 export class HttpLoggingInterceptor implements NestInterceptor {
@@ -29,7 +29,7 @@ export class HttpLoggingInterceptor implements NestInterceptor {
     const started = Date.now();
 
     return next.handle().pipe(
-      tap(() => {
+      tap((body: unknown) => {
         const response = context.switchToHttp().getResponse<{
           statusCode: number;
         }>();
@@ -37,10 +37,11 @@ export class HttpLoggingInterceptor implements NestInterceptor {
           requestId: readRequestId(request),
           method: request.method,
           route: safeRoute(request),
-          status: resolveStatusCode(
+          status: loggedStatus(
             this.reflector,
             context,
             response.statusCode,
+            body,
           ),
           durationMs: Date.now() - started,
         });

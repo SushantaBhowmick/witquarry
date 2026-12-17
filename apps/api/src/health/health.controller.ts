@@ -5,6 +5,7 @@ import {
   ApiServiceUnavailableResponse,
   ApiTags,
 } from '@nestjs/swagger';
+import { Public } from '../auth/auth-state.js';
 import { HealthService } from './health.service.js';
 
 const healthOkSchema = {
@@ -48,6 +49,7 @@ const errorSchema = {
 };
 
 @ApiTags('Health')
+@Public()
 @Controller('health')
 export class HealthController {
   constructor(private readonly health: HealthService) {}

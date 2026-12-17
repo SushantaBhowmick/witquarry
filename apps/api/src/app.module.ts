@@ -7,9 +7,10 @@ import { ResponseInterceptor } from './common/response.js';
 import { createValidationPipe } from './common/validation.js';
 import { DatabaseModule } from './database/database.module.js';
 import { HealthModule } from './health/health.module.js';
+import { AuthModule } from './auth/auth.module.js';
 
 @Module({
-  imports: [LoggingModule, DatabaseModule, HealthModule],
+  imports: [LoggingModule, DatabaseModule, HealthModule, AuthModule],
   providers: [
     {
       provide: APP_PIPE,

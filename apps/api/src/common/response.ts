@@ -78,6 +78,30 @@ export function resolveStatusCode(
   return declared ?? responseStatus;
 }
 
+export function loggedStatus(
+  reflector: Reflector,
+  context: ExecutionContext,
+  responseStatus: number,
+  body: unknown,
+): number {
+  const redirect = reflector.get<{ statusCode?: number }>('__redirect__', context.getHandler());
+  if (redirect !== undefined) {
+    if (
+      typeof body === 'object' &&
+      body !== null &&
+      'statusCode' in body &&
+      typeof body.statusCode === 'number'
+    ) {
+      return body.statusCode;
+    }
+    if (typeof redirect.statusCode === 'number') {
+      return redirect.statusCode;
+    }
+  }
+
+  return resolveStatusCode(reflector, context, responseStatus);
+}
+
 function shouldBypass(
   reflector: Reflector,
   context: ExecutionContext,

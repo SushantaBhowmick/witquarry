@@ -39,6 +39,7 @@ packages/database/src/generated/
 # Logs and local assets
 *.log
 uploads/
+apps/api/tmp/
 
 # OS files
 .DS_Store
