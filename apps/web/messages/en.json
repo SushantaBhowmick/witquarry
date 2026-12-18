@@ -207,6 +207,14 @@
     "deniedBody": "You do not have permission to open this area.",
     "signInRequired": "Sign in to continue."
   },
+  "notFound": {
+    "metaTitle": "Page not found · Witquarry",
+    "eyebrow": "Error 404",
+    "title": "This page isn't in the quarry",
+    "body": "The link may be broken, or the page may have moved. Check the address, or head back to somewhere familiar.",
+    "home": "Go to homepage",
+    "account": "Go to your account"
+  },
   "errors": {
     "GENERIC": "Something went wrong. Try again.",
     "NETWORK": "Could not reach the server. Check your connection.",

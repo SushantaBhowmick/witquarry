@@ -12,7 +12,21 @@ const LAYERS = Array.from({ length: 16 }, (_, index) => {
   };
 });
 
-export function StrataArt({ className }: { className?: string }) {
+const TONES = {
+  inverse: { line: '#f7f6f2', accent: '#7cc4bb', fade: '#103e42' },
+  light: { line: '#155e63', accent: '#155e63', fade: '#f7f6f2' },
+} as const;
+
+export function StrataArt({
+  className,
+  tone = 'inverse',
+}: {
+  className?: string;
+  tone?: keyof typeof TONES;
+}) {
+  const colors = TONES[tone];
+  const fadeId = `strata-fade-${tone}`;
+
   return (
     <svg
       aria-hidden
@@ -22,26 +36,26 @@ export function StrataArt({ className }: { className?: string }) {
       fill="none"
     >
       <defs>
-        <linearGradient id="strata-fade" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="#103e42" stopOpacity="1" />
-          <stop offset="0.35" stopColor="#103e42" stopOpacity="0" />
+        <linearGradient id={fadeId} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor={colors.fade} stopOpacity="1" />
+          <stop offset="0.35" stopColor={colors.fade} stopOpacity="0" />
         </linearGradient>
       </defs>
       {LAYERS.map((layer, index) => (
         <path
           key={index}
           d={layer.d}
-          stroke="#f7f6f2"
+          stroke={colors.line}
           strokeOpacity={layer.opacity}
           strokeWidth={index === 9 ? 1.5 : 1}
         />
       ))}
-      <path d={LAYERS[9].d} stroke="#7cc4bb" strokeOpacity="0.75" strokeWidth="1.5" />
-      <rect x="470" y="300" width="96" height="60" rx="2" fill="#f7f6f2" fillOpacity="0.06" stroke="#f7f6f2" strokeOpacity="0.22" />
-      <rect x="486" y="316" width="40" height="3" rx="1.5" fill="#f7f6f2" fillOpacity="0.5" />
-      <rect x="486" y="327" width="64" height="3" rx="1.5" fill="#f7f6f2" fillOpacity="0.25" />
-      <rect x="486" y="338" width="52" height="3" rx="1.5" fill="#f7f6f2" fillOpacity="0.25" />
-      <rect x="0" y="0" width="720" height="520" fill="url(#strata-fade)" />
+      <path d={LAYERS[9].d} stroke={colors.accent} strokeOpacity="0.75" strokeWidth="1.5" />
+      <rect x="470" y="300" width="96" height="60" rx="2" fill={colors.line} fillOpacity="0.06" stroke={colors.line} strokeOpacity="0.22" />
+      <rect x="486" y="316" width="40" height="3" rx="1.5" fill={colors.line} fillOpacity="0.5" />
+      <rect x="486" y="327" width="64" height="3" rx="1.5" fill={colors.line} fillOpacity="0.25" />
+      <rect x="486" y="338" width="52" height="3" rx="1.5" fill={colors.line} fillOpacity="0.25" />
+      <rect x="0" y="0" width="720" height="520" fill={`url(#${fadeId})`} />
     </svg>
   );
 }
