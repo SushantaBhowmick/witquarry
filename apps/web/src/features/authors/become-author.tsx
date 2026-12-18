@@ -13,6 +13,7 @@ import { cn } from '@/lib/utils';
 import { Alert } from '@/components/ui/alert';
 import { Avatar } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
+import { DateSelect } from '@/components/ui/date-select';
 import { EmptyState } from '@/components/ui/empty-state';
 import { ErrorState } from '@/components/ui/error-state';
 import { FormField } from '@/components/ui/form-field';
@@ -335,16 +336,14 @@ export function BecomeAuthor() {
                 ) : null}
               </div>
               <FormField id="dateOfBirth" label={t('dateOfBirth')} hint={t('dateOfBirthHint')} error={errors.dateOfBirth}>
-                <Input
+                <DateSelect
                   id="dateOfBirth"
-                  type="date"
-                  autoComplete="bday"
-                  min="1900-01-01"
-                  max={localToday()}
-                  className="max-w-56"
                   value={dateOfBirth}
-                  onChange={(event) => {
-                    setDateOfBirth(event.target.value);
+                  minYear={1900}
+                  maxYear={Number(localToday().slice(0, 4))}
+                  labels={{ day: t('dobDay'), month: t('dobMonth'), year: t('dobYear') }}
+                  onChange={(value) => {
+                    setDateOfBirth(value);
                     clearError('dateOfBirth');
                   }}
                 />
