@@ -2,24 +2,24 @@
 
 :root {
   /* Surfaces */
-  --canvas: #f7f6f2;
+  --canvas: #f8f8f5;
   --surface: #ffffff;
-  --surface-muted: #f1f0eb;
-  --surface-inverse: #103e42;
+  --surface-muted: #f1f2ee;
+  --surface-inverse: #104a4d;
 
   /* Text */
-  --foreground: #182b30;
-  --muted: #64748b;
-  --subtle: #8a96a3;
-  --on-inverse: #f7f6f2;
+  --foreground: #18232d;
+  --muted: #526170;
+  --subtle: #7f8c98;
+  --on-inverse: #f8f8f5;
 
   /* Lines */
-  --border: #e2e5e3;
-  --border-strong: #cdd3cf;
+  --border: #dce2e5;
+  --border-strong: #c5cdd2;
 
   /* Brand and interaction */
   --primary: #155e63;
-  --primary-hover: #103e42;
+  --primary-hover: #104a4d;
   --primary-soft: rgb(21 94 99 / 8%);
   --primary-softer: rgb(21 94 99 / 4%);
   --accent: #b45309;
@@ -36,9 +36,9 @@
   --wq-radius-sm: 6px;
   --wq-radius: 8px;
   --wq-radius-lg: 12px;
-  --wq-shadow-xs: 0 1px 1px rgb(24 43 48 / 4%);
-  --wq-shadow: 0 1px 2px rgb(24 43 48 / 5%), 0 1px 3px rgb(24 43 48 / 4%);
-  --wq-shadow-lg: 0 12px 32px -12px rgb(24 43 48 / 22%), 0 2px 6px rgb(24 43 48 / 6%);
+  --wq-shadow-xs: 0 1px 1px rgb(24 35 45 / 4%);
+  --wq-shadow: 0 1px 2px rgb(24 35 45 / 5%), 0 1px 3px rgb(24 35 45 / 4%);
+  --wq-shadow-lg: 0 12px 32px -12px rgb(24 35 45 / 22%), 0 2px 6px rgb(24 35 45 / 6%);
 
   /* Layout */
   --page-max: 1200px;

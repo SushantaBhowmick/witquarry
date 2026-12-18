@@ -13,8 +13,8 @@ const LAYERS = Array.from({ length: 16 }, (_, index) => {
 });
 
 const TONES = {
-  inverse: { line: '#f7f6f2', accent: '#7cc4bb', fade: '#103e42' },
-  light: { line: '#155e63', accent: '#155e63', fade: '#f7f6f2' },
+  inverse: { line: '#f8f8f5', accent: '#7cc4bb', fade: '#104a4d' },
+  light: { line: '#155e63', accent: '#155e63', fade: '#f8f8f5' },
 } as const;
 
 export function StrataArt({

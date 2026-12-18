@@ -12,6 +12,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { SectionCard } from '@/components/ui/card';
 import { PageHeader } from '@/components/ui/page-header';
+import { OverviewCallouts } from './overview-callouts';
 
 const STATUS_TONE = {
   ACTIVE: 'success',
@@ -79,6 +80,8 @@ export function AccountOverview() {
           </Link>
         </Button>
       </section>
+
+      <OverviewCallouts />
 
       <div className="grid gap-6 xl:grid-cols-2">
         <SectionCard title={t('detailsTitle')} description={t('detailsSubtitle')}>

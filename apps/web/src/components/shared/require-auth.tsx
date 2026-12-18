@@ -4,18 +4,16 @@ import { useEffect, type ReactNode } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
 import { usePathname, useRouter } from '@/i18n/navigation';
 import { useAuth } from '@/lib/auth/provider';
-import { isAuthor, isStaff } from '@/lib/auth/types';
+import { isStaff } from '@/lib/auth/types';
 import { ErrorState } from '@/components/ui/error-state';
 import { Skeleton } from '@/components/ui/skeleton';
 
 export function RequireAuth({
   children,
   staff,
-  creator,
 }: {
   children: ReactNode;
   staff?: boolean;
-  creator?: boolean;
 }) {
   const auth = useAuth();
   const router = useRouter();
@@ -60,14 +58,6 @@ export function RequireAuth({
   }
 
   if (staff && (!auth.user || !isStaff(auth.user.roles) || !auth.user.mfaVerified)) {
-    return (
-      <div className="page-shell py-10">
-        <ErrorState message={t('deniedBody')} />
-      </div>
-    );
-  }
-
-  if (creator && (!auth.user || !isAuthor(auth.user.roles))) {
     return (
       <div className="page-shell py-10">
         <ErrorState message={t('deniedBody')} />

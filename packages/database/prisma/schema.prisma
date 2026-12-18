@@ -21,6 +21,18 @@ enum MfaChallengePurpose {
   LOGIN
 }
 
+enum ReaderOnboardingStatus {
+  COMPLETED
+  SKIPPED
+}
+
+enum AuthorStatus {
+  DRAFT_ONLY
+  ACTIVE
+  SUSPENDED
+  INACTIVE
+}
+
 model User {
   id              String     @id @default(uuid()) @db.Uuid
   email           String     @unique @db.VarChar(320)
@@ -31,6 +43,8 @@ model User {
   status          UserStatus @default(PENDING)
   locale          String     @default("en") @db.VarChar(16)
   authVersion     Int        @default(0)
+  /// Private identity data. Date-only; never returned by any API response.
+  dateOfBirth     DateTime?  @db.Date
   createdAt       DateTime   @default(now()) @db.Timestamptz(3)
   updatedAt       DateTime   @updatedAt @db.Timestamptz(3)
 
@@ -45,6 +59,10 @@ model User {
   mfaChallenges          MfaChallenge[]
   oauthTransactions      OAuthTransaction[]
   auditEvents            AuditEvent[]             @relation("AuditActor")
+  readingInterests       ReadingInterest[]
+  readerPreference       ReaderPreference?
+  authorProfile          AuthorProfile?
+  creatorTerms           CreatorTermsAcceptance[]
 
   @@map("users")
 }
@@ -261,5 +279,110 @@ model AuditEvent {
 
   @@index([actorId, createdAt])
   @@index([action, createdAt])
+  @@index([targetType, targetId, createdAt])
   @@map("audit_events")
+}
+
+/// Shared catalog for reading and writing interests. Never hard-deleted once referenced.
+model Topic {
+  id               String   @id @default(uuid()) @db.Uuid
+  slug             String   @unique @db.VarChar(64)
+  icon             String   @db.VarChar(40)
+  isActive         Boolean  @default(true)
+  showInOnboarding Boolean  @default(true)
+  isDefault        Boolean  @default(false)
+  displayOrder     Int      @default(0)
+  createdAt        DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt        DateTime @updatedAt @db.Timestamptz(3)
+
+  translations     TopicTranslation[]
+  readingInterests ReadingInterest[]
+  authorInterests  AuthorInterest[]
+
+  @@index([isActive, displayOrder])
+  @@map("topics")
+}
+
+model TopicTranslation {
+  topicId     String   @db.Uuid
+  locale      String   @db.VarChar(16)
+  name        String   @db.VarChar(80)
+  description String   @db.VarChar(280)
+  updatedAt   DateTime @updatedAt @db.Timestamptz(3)
+
+  topic Topic @relation(fields: [topicId], references: [id], onDelete: Cascade)
+
+  @@id([topicId, locale])
+  @@map("topic_translations")
+}
+
+model ReadingInterest {
+  userId    String   @db.Uuid
+  topicId   String   @db.Uuid
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  topic Topic @relation(fields: [topicId], references: [id], onDelete: Restrict)
+
+  @@id([userId, topicId])
+  @@index([topicId])
+  @@map("reading_interests")
+}
+
+/// Absent row means reader onboarding has not been completed or skipped yet.
+model ReaderPreference {
+  userId                 String                  @id @db.Uuid
+  onboardingStatus       ReaderOnboardingStatus?
+  onboardingAt           DateTime?               @db.Timestamptz(3)
+  personalizationEnabled Boolean                 @default(true)
+  createdAt              DateTime                @default(now()) @db.Timestamptz(3)
+  updatedAt              DateTime                @updatedAt @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("reader_preferences")
+}
+
+model AuthorProfile {
+  id           String       @id @default(uuid()) @db.Uuid
+  userId       String       @unique @db.Uuid
+  displayName  String       @db.VarChar(80)
+  username     String       @unique @db.VarChar(30)
+  bio          String?      @db.VarChar(280)
+  status       AuthorStatus @default(DRAFT_ONLY)
+  onboardedAt  DateTime     @db.Timestamptz(3)
+  createdAt    DateTime     @default(now()) @db.Timestamptz(3)
+  updatedAt    DateTime     @updatedAt @db.Timestamptz(3)
+
+  user      User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  interests AuthorInterest[]
+
+  @@index([status, onboardedAt])
+  @@index([onboardedAt])
+  @@map("author_profiles")
+}
+
+model AuthorInterest {
+  authorId  String   @db.Uuid
+  topicId   String   @db.Uuid
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+
+  author AuthorProfile @relation(fields: [authorId], references: [id], onDelete: Cascade)
+  topic  Topic         @relation(fields: [topicId], references: [id], onDelete: Restrict)
+
+  @@id([authorId, topicId])
+  @@index([topicId])
+  @@map("author_interests")
+}
+
+model CreatorTermsAcceptance {
+  id         String   @id @default(uuid()) @db.Uuid
+  userId     String   @db.Uuid
+  version    String   @db.VarChar(32)
+  acceptedAt DateTime @default(now()) @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, version])
+  @@map("creator_terms_acceptances")
 }

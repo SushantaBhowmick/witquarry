@@ -16,7 +16,8 @@ export function sanitizeReturnTo(
   if (
     value.includes('/login') ||
     value.includes('/register') ||
-    value.includes('/mfa/')
+    value.includes('/mfa/') ||
+    value.includes('/onboarding/')
   ) {
     return `/${locale}/me`;
   }

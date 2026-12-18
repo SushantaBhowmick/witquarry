@@ -19,6 +19,9 @@ export type EmailTemplate =
   | { kind: 'account-suspended' }
   | { kind: 'account-restored'; link: string }
   | { kind: 'role-changed'; role: string; change: 'granted' | 'revoked'; link: string }
+  | { kind: 'author-onboarded'; displayName: string; username: string; link: string }
+  | { kind: 'author-suspended' }
+  | { kind: 'author-restored'; link: string }
   | { kind: 'delivery-test' };
 
 export type EmailKind = EmailTemplate['kind'];
@@ -44,12 +47,12 @@ export type EmailContent = {
 };
 
 const BRAND = {
-  canvas: '#F7F6F2',
+  canvas: '#F8F8F5',
   surface: '#FFFFFF',
-  foreground: '#182B30',
-  muted: '#64748B',
+  foreground: '#18232D',
+  muted: '#526170',
   primary: '#155E63',
-  border: '#E2E5E3',
+  border: '#DCE2E5',
   success: '#166534',
   error: '#B42318',
 } as const;

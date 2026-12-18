@@ -8,6 +8,7 @@ import {
   isPrivileged,
   isRoleKey,
   loadAccessProfile,
+  ONBOARDING_ROLES,
   permissionsCover,
 } from './catalog.js';
 import { CatalogService } from './catalog.service.js';
@@ -125,6 +126,13 @@ export class RoleService {
   ): Promise<void> {
     if (!isRoleKey(roleKey)) {
       throw authError(400, 'VALIDATION_ERROR', 'Request validation failed');
+    }
+    if (ONBOARDING_ROLES.has(roleKey)) {
+      throw authError(
+        409,
+        'AUTHOR_ONBOARDING_REQUIRED',
+        'Author access is managed through author onboarding and author administration',
+      );
     }
 
     const outcome = await this.prisma.client.$transaction(async (tx) => {

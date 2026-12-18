@@ -182,6 +182,45 @@ const en: EmailCopy = {
           tone: 'neutral',
         };
       }
+      case 'author-onboarded':
+        return {
+          subject: 'Your Witquarry creator workspace is ready',
+          preheader: `You are set up as ${template.displayName} (@${template.username}).`,
+          eyebrow: 'Author onboarding',
+          heading: 'Welcome to the creator workspace',
+          paragraphs: [
+            `Your author profile ${template.displayName} (@${template.username}) is active in draft-only mode.`,
+            'Article writing tools are not available yet. We will let you know when you can start drafting. Until then, you can refine your profile and writing topics.',
+          ],
+          action: { label: 'Open creator workspace', url: template.link },
+          note: 'You agreed to the Witquarry creator guidelines during onboarding. If you did not set up an author profile, contact the Witquarry team.',
+          tone: 'success',
+        };
+      case 'author-suspended':
+        return {
+          subject: 'Your Witquarry author access was suspended',
+          preheader: 'Author tools are paused. Your reader account is unchanged.',
+          eyebrow: 'Author status',
+          heading: 'Your author access was suspended',
+          paragraphs: [
+            'A Witquarry administrator suspended your author profile. Creator workspace actions are unavailable while the suspension is in place.',
+            'Your account, reading preferences and any other access stay as they are, and you can keep signing in.',
+          ],
+          note: 'If you believe this is a mistake, contact the Witquarry team.',
+          tone: 'alert',
+        };
+      case 'author-restored':
+        return {
+          subject: 'Your Witquarry author access was restored',
+          preheader: 'Your creator workspace is available again.',
+          eyebrow: 'Author status',
+          heading: 'Your author access was restored',
+          paragraphs: [
+            'The suspension on your author profile was lifted. Your creator workspace is available again.',
+          ],
+          action: { label: 'Open creator workspace', url: template.link },
+          tone: 'success',
+        };
       case 'delivery-test':
         return {
           subject: 'Witquarry email delivery test',

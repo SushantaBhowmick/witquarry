@@ -3,9 +3,10 @@
 import { KeyRound, ShieldCheck, Smartphone } from 'lucide-react';
 import QRCode from 'qrcode';
 import { useEffect, useState } from 'react';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import { Link, useRouter } from '@/i18n/navigation';
 import { apiRequest } from '@/lib/api/client';
+import { landingPath, splitLocalePath } from '@/lib/auth/landing';
 import { useAuth } from '@/lib/auth/provider';
 import type { PublicUser } from '@/lib/api/types';
 import { Alert } from '@/components/ui/alert';
@@ -22,6 +23,7 @@ export function MfaVerifyForm() {
   const t = useTranslations('auth');
   const auth = useAuth();
   const router = useRouter();
+  const locale = useLocale();
   const messageFor = useApiErrorMessage();
   const [code, setCode] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -42,7 +44,8 @@ export function MfaVerifyForm() {
       });
       auth.clearChallenge();
       await auth.refresh();
-      router.replace('/me');
+      const target = splitLocalePath(await landingPath(null, locale));
+      router.replace(target.pathname, { locale: target.locale });
     } catch (err) {
       setError(messageFor(err));
     } finally {
@@ -86,6 +89,7 @@ export function MfaRecoveryForm() {
   const t = useTranslations('auth');
   const auth = useAuth();
   const router = useRouter();
+  const locale = useLocale();
   const messageFor = useApiErrorMessage();
   const [recoveryCode, setRecoveryCode] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -106,7 +110,8 @@ export function MfaRecoveryForm() {
       });
       auth.clearChallenge();
       await auth.refresh();
-      router.replace('/me');
+      const target = splitLocalePath(await landingPath(null, locale));
+      router.replace(target.pathname, { locale: target.locale });
     } catch (err) {
       setError(messageFor(err));
     } finally {

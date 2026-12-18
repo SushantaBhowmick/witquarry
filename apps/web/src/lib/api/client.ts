@@ -14,6 +14,8 @@ type RequestOptions = {
   csrf?: boolean;
   retry?: boolean;
   signal?: AbortSignal;
+  /** Return the whole `{ data, meta }` envelope, e.g. for paginated lists. */
+  raw?: boolean;
 };
 
 let csrfToken: string | null = null;
@@ -183,6 +185,7 @@ export async function apiRequest<T>(
   }
 
   if (
+    !options.raw &&
     payload &&
     typeof payload === 'object' &&
     'data' in payload

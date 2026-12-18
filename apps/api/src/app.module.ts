@@ -8,9 +8,10 @@ import { createValidationPipe } from './common/validation.js';
 import { DatabaseModule } from './database/database.module.js';
 import { HealthModule } from './health/health.module.js';
 import { AuthModule } from './auth/auth.module.js';
+import { ProfilesModule } from './profiles.module.js';
 
 @Module({
-  imports: [LoggingModule, DatabaseModule, HealthModule, AuthModule],
+  imports: [LoggingModule, DatabaseModule, HealthModule, AuthModule, ProfilesModule],
   providers: [
     {
       provide: APP_PIPE,

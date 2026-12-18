@@ -9,7 +9,9 @@ export const PERMISSIONS = [
   { key: 'article.approve', description: 'Approve an article revision' },
   { key: 'article.publish', description: 'Publish an approved article' },
   { key: 'article.unpublish', description: 'Unpublish an article' },
-  { key: 'author.application.review', description: 'Review an author application' },
+  { key: 'author.read', description: 'View the author directory' },
+  { key: 'author.suspend', description: 'Suspend or restore an author' },
+  { key: 'topic.manage', description: 'Manage the topic catalog' },
   { key: 'media.upload.own', description: 'Upload the user own media' },
   { key: 'analytics.read.own', description: 'Read the user own analytics' },
   { key: 'analytics.read.aggregate', description: 'Read aggregate analytics' },
@@ -52,7 +54,7 @@ export const ROLE_DEFINITIONS: Record<
 > = {
   MEMBER: { description: 'Verified reader', permissions: [] },
   AUTHOR: {
-    description: 'Approved author',
+    description: 'Self-onboarded author',
     permissions: [
       'article.create',
       'article.update.own',
@@ -68,7 +70,6 @@ export const ROLE_DEFINITIONS: Record<
       'article.approve',
       'article.publish',
       'article.unpublish',
-      'author.application.review',
     ],
   },
   TRANSLATOR: {
@@ -114,7 +115,11 @@ const STAFF_ROLES = new Set<string>([
 export const SENSITIVE_PERMISSIONS = new Set<string>([
   'role.assign',
   'user.suspend',
+  'author.suspend',
 ]);
+
+/** Granted only by the author onboarding flow, never by the generic role API. */
+export const ONBOARDING_ROLES = new Set<string>(['AUTHOR']);
 
 export const REAUTH_WINDOW_MS = 10 * 60 * 1000;
 

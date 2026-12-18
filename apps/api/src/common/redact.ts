@@ -1,5 +1,5 @@
 const SENSITIVE_KEY =
-  /password|passwd|token|secret|authorization|cookie|databaseurl|credential|connectionstring/i;
+  /password|passwd|token|secret|authorization|cookie|databaseurl|credential|connectionstring|dateofbirth|birth/i;
 const URL_USERINFO = /([a-z][a-z0-9+.-]*:\/\/)[^\s/]*:[^\s@]*@/gi;
 
 export function redact(value: unknown): unknown {

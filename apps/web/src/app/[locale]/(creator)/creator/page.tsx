@@ -1,7 +1,5 @@
-import { PenLine } from 'lucide-react';
-import { getTranslations, setRequestLocale } from 'next-intl/server';
-import { EmptyState } from '@/components/ui/empty-state';
-import { PageHeader } from '@/components/ui/page-header';
+import { setRequestLocale } from 'next-intl/server';
+import { CreatorDashboard } from '@/features/authors/creator-dashboard';
 
 export const instant = false;
 
@@ -12,12 +10,5 @@ export default async function CreatorPage({
 }) {
   const { locale } = await params;
   setRequestLocale(locale);
-  const t = await getTranslations('creator');
-
-  return (
-    <div>
-      <PageHeader title={t('title')} description={t('subtitle')} />
-      <EmptyState icon={PenLine} title={t('empty')} />
-    </div>
-  );
+  return <CreatorDashboard />;
 }

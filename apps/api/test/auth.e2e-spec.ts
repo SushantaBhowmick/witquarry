@@ -445,15 +445,13 @@ describe('Authentication', () => {
       .expect(403);
 
     csrf = await csrfOf(owner);
-    await owner
+    const bypass = await owner
       .post('/api/v1/auth/roles/grant')
       .set('Origin', ORIGIN)
       .set('x-csrf-token', csrf)
       .send({ userId: memberId, role: 'AUTHOR' })
-      .expect(200);
-    const granted = await member.get('/api/v1/auth/me').expect(200);
-    expect(granted.body.data.permissions).toContain('article.create');
-    expect(granted.body.data.permissions).not.toContain('article.publish');
+      .expect(409);
+    expect(bypass.body.error.code).toBe('AUTHOR_ONBOARDING_REQUIRED');
 
     await owner
       .post('/api/v1/auth/roles/grant')
@@ -466,7 +464,7 @@ describe('Authentication', () => {
     const enrolled = await enroll(member);
     const editor = await member.get('/api/v1/auth/me').expect(200);
     expect(editor.body.data.roles).toEqual(
-      expect.arrayContaining(['MEMBER', 'AUTHOR', 'EDITOR']),
+      expect.arrayContaining(['MEMBER', 'EDITOR']),
     );
     expect(editor.body.data.permissions).toContain('article.publish');
 

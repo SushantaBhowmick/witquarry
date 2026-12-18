@@ -50,6 +50,9 @@ describe('email templates', () => {
       { kind: 'account-restored', link },
       { kind: 'role-changed', role: 'EDITOR', change: 'granted', link },
       { kind: 'role-changed', role: 'OWNER', change: 'revoked', link },
+      { kind: 'author-onboarded', displayName: 'Mira Stone', username: 'mira-stone', link },
+      { kind: 'author-suspended' },
+      { kind: 'author-restored', link },
       { kind: 'delivery-test' },
     ];
 

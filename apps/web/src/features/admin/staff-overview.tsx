@@ -1,0 +1,50 @@
+'use client';
+
+import { ChevronRight, Shapes, ShieldCheck, UsersRound, type LucideIcon } from 'lucide-react';
+import { useTranslations } from 'next-intl';
+import { Link } from '@/i18n/navigation';
+import { useAuth } from '@/lib/auth/provider';
+import { hasPermission } from '@/lib/auth/types';
+import { EmptyState } from '@/components/ui/empty-state';
+import { PageHeader } from '@/components/ui/page-header';
+
+export function StaffOverview() {
+  const t = useTranslations('staff');
+  const { user } = useAuth();
+  const modules: Array<{ href: string; icon: LucideIcon; title: string; body: string }> = [];
+  if (hasPermission(user, 'author.read')) {
+    modules.push({ href: '/admin/authors', icon: UsersRound, title: t('authorsCard'), body: t('authorsCardBody') });
+  }
+  if (hasPermission(user, 'topic.manage')) {
+    modules.push({ href: '/admin/topics', icon: Shapes, title: t('topicsCard'), body: t('topicsCardBody') });
+  }
+
+  return (
+    <div>
+      <PageHeader title={t('title')} description={t('subtitle')} />
+      {modules.length === 0 ? (
+        <EmptyState icon={ShieldCheck} title={t('empty')} />
+      ) : (
+        <ul className="grid gap-4 md:grid-cols-2">
+          {modules.map((module) => (
+            <li key={module.href}>
+              <Link
+                href={module.href}
+                className="group flex h-full items-start gap-4 rounded-lg border border-border bg-surface p-5 shadow-xs transition-colors hover:border-border-strong hover:bg-surface-muted/40"
+              >
+                <span aria-hidden className="grid size-10 shrink-0 place-items-center rounded-md bg-primary-soft text-primary">
+                  <module.icon className="size-5" />
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block font-medium text-foreground">{module.title}</span>
+                  <span className="mt-0.5 block text-sm text-muted">{module.body}</span>
+                </span>
+                <ChevronRight className="mt-1 size-4 text-subtle transition-transform group-hover:translate-x-0.5" aria-hidden />
+              </Link>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}

@@ -5,7 +5,7 @@ import { useLocale, useTranslations } from 'next-intl';
 import { useSearchParams } from 'next/navigation';
 import { Link, useRouter } from '@/i18n/navigation';
 import { useAuth } from '@/lib/auth/provider';
-import { sanitizeReturnTo } from '@/lib/auth/return-to';
+import { landingPath, splitLocalePath } from '@/lib/auth/landing';
 import { takeVerifiedEmail } from '@/lib/auth/verified-email';
 import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
@@ -54,7 +54,6 @@ export function LoginForm() {
     setUnverifiedEmail(null);
     try {
       const result = await auth.login(email, password);
-      const returnTo = sanitizeReturnTo(params.get('returnTo'), locale);
       if (result.status === 'mfa_required') {
         router.replace('/mfa/verify');
         return;
@@ -63,8 +62,8 @@ export function LoginForm() {
         router.replace('/mfa/enroll');
         return;
       }
-      const [, targetLocale, ...rest] = returnTo.split('/');
-      router.replace(`/${rest.join('/')}`, { locale: targetLocale });
+      const target = splitLocalePath(await landingPath(params.get('returnTo'), locale));
+      router.replace(target.pathname, { locale: target.locale });
     } catch (err) {
       setError(messageFor(err));
       if (isApiError(err) && err.code === 'EMAIL_NOT_VERIFIED') {
