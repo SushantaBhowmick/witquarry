@@ -5,8 +5,9 @@ import { useTranslations } from 'next-intl';
 import { toast } from 'sonner';
 import { apiRequest } from '@/lib/api/client';
 import { useAuth } from '@/lib/auth/provider';
+import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
-import { Card } from '@/components/ui/card';
+import { SectionCard } from '@/components/ui/card';
 import { FormField } from '@/components/ui/form-field';
 import { Input } from '@/components/ui/input';
 import { PageHeader } from '@/components/ui/page-header';
@@ -23,17 +24,18 @@ export function SecuritySettings() {
   const [currentPassword, setCurrentPassword] = useState('');
   const [password, setPassword] = useState('');
   const [code, setCode] = useState('');
+  const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
+
+  const canSubmit = currentPassword.length > 0 && isPasswordStrong(password);
 
   async function onSubmit(event: React.FormEvent) {
     event.preventDefault();
-    if (pending) {
-      return;
-    }
-    if (!isPasswordStrong(password)) {
+    if (pending || !canSubmit) {
       return;
     }
     setPending(true);
+    setError(null);
     try {
       await apiRequest('/auth/change-password', {
         method: 'POST',
@@ -49,8 +51,8 @@ export function SecuritySettings() {
       setPassword('');
       setCode('');
       await session.refresh();
-    } catch (error) {
-      toast.error(messageFor(error));
+    } catch (err) {
+      setError(messageFor(err));
     } finally {
       setPending(false);
     }
@@ -60,16 +62,26 @@ export function SecuritySettings() {
     <div className="space-y-6">
       <PageHeader title={t('settingsTitle')} />
       <ProfileForm />
-      <Card>
-        <h2 className="font-serif text-2xl">{t('changePassword')}</h2>
-        <form className="mt-6 space-y-4" onSubmit={onSubmit} noValidate>
+      <SectionCard
+        title={t('changePassword')}
+        description={t('passwordSubtitle')}
+        footer={
+          <Button type="submit" form="password-form" loading={pending} disabled={!canSubmit}>
+            {t('changePassword')}
+          </Button>
+        }
+      >
+        <form id="password-form" className="max-w-md space-y-5" onSubmit={onSubmit} noValidate>
           <FormField id="current" label={t('currentPassword')}>
             <PasswordInput
               id="current"
               autoComplete="current-password"
               required
               value={currentPassword}
-              onChange={(event) => setCurrentPassword(event.target.value)}
+              onChange={(event) => {
+                setCurrentPassword(event.target.value);
+                setError(null);
+              }}
             />
           </FormField>
           <NewPasswordField
@@ -83,16 +95,17 @@ export function SecuritySettings() {
               <Input
                 id="code"
                 inputMode="numeric"
+                autoComplete="one-time-code"
+                maxLength={6}
+                className="max-w-40 font-mono tracking-[0.3em]"
                 value={code}
-                onChange={(event) => setCode(event.target.value)}
+                onChange={(event) => setCode(event.target.value.replace(/\D/g, ''))}
               />
             </FormField>
           ) : null}
-          <Button type="submit" loading={pending}>
-            {t('changePassword')}
-          </Button>
+          {error ? <Alert tone="error">{error}</Alert> : null}
         </form>
-      </Card>
+      </SectionCard>
     </div>
   );
 }

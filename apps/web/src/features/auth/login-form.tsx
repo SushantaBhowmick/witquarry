@@ -1,17 +1,19 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
 import { useSearchParams } from 'next/navigation';
 import { Link, useRouter } from '@/i18n/navigation';
 import { useAuth } from '@/lib/auth/provider';
 import { sanitizeReturnTo } from '@/lib/auth/return-to';
+import { takeVerifiedEmail } from '@/lib/auth/verified-email';
+import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
-import { Card } from '@/components/ui/card';
 import { FormField } from '@/components/ui/form-field';
 import { Input } from '@/components/ui/input';
 import { PasswordInput } from '@/components/ui/password-input';
 import { isApiError } from '@/lib/api/errors';
+import { AuthFooter, AuthHeading } from './auth-heading';
 import { ResendVerification } from './resend-verification';
 import { useApiErrorMessage } from './use-api-error';
 
@@ -26,7 +28,21 @@ export function LoginForm() {
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [unverifiedEmail, setUnverifiedEmail] = useState<string | null>(null);
+  const [justVerified, setJustVerified] = useState(false);
   const [pending, setPending] = useState(false);
+
+  useEffect(() => {
+    if (params.get('verified') !== '1') {
+      return;
+    }
+    const verifiedEmail = takeVerifiedEmail();
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- reads device storage once after mount
+    setJustVerified(true);
+    if (verifiedEmail) {
+      setEmail(verifiedEmail);
+      document.getElementById('password')?.focus();
+    }
+  }, [params]);
 
   async function onSubmit(event: React.FormEvent) {
     event.preventDefault();
@@ -60,10 +76,14 @@ export function LoginForm() {
   }
 
   return (
-    <Card>
-      <h1 className="font-serif text-3xl">{t('loginTitle')}</h1>
-      <p className="mt-2 text-muted">{t('loginSubtitle')}</p>
-      <form className="mt-6 space-y-4" onSubmit={onSubmit}>
+    <div>
+      <AuthHeading title={t('loginTitle')} subtitle={t('loginSubtitle')} />
+      {justVerified && !error ? (
+        <Alert tone="success" className="mb-6">
+          {t('verifiedLoginNotice')}
+        </Alert>
+      ) : null}
+      <form className="space-y-5" onSubmit={onSubmit}>
         <FormField id="email" label={t('email')}>
           <Input
             id="email"
@@ -74,7 +94,15 @@ export function LoginForm() {
             onChange={(event) => setEmail(event.target.value)}
           />
         </FormField>
-        <FormField id="password" label={t('password')}>
+        <FormField
+          id="password"
+          label={t('password')}
+          action={
+            <Link href="/forgot-password" className="text-sm font-medium text-primary hover:underline">
+              {t('forgotLink')}
+            </Link>
+          }
+        >
           <PasswordInput
             id="password"
             autoComplete="current-password"
@@ -83,29 +111,22 @@ export function LoginForm() {
             onChange={(event) => setPassword(event.target.value)}
           />
         </FormField>
-        {error ? (
-          <p className="text-sm text-error" role="alert">
-            {error}
-          </p>
-        ) : null}
-        <Button type="submit" className="w-full" loading={pending}>
+        {error ? <Alert tone="error">{error}</Alert> : null}
+        <Button type="submit" size="lg" className="w-full" loading={pending}>
           {t('submitLogin')}
         </Button>
       </form>
       {unverifiedEmail ? (
-        <div className="mt-4 rounded-[10px] border border-border bg-canvas p-4">
+        <div className="mt-5 rounded-md border border-border bg-surface-muted/60 p-4">
           <p className="mb-3 text-sm text-muted">{t('notVerifiedPrompt')}</p>
           <ResendVerification key={unverifiedEmail} email={unverifiedEmail} />
         </div>
       ) : null}
-      <div className="mt-4 flex flex-col gap-2 text-sm">
-        <Link href="/forgot-password" className="text-primary">
-          {t('forgotLink')}
-        </Link>
-        <Link href="/register" className="text-muted">
+      <AuthFooter>
+        <Link href="/register" className="font-medium text-primary hover:underline">
           {t('registerLink')}
         </Link>
-      </div>
-    </Card>
+      </AuthFooter>
+    </div>
   );
 }

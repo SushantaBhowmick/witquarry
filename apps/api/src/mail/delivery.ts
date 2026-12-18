@@ -1,7 +1,11 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import nodemailer from 'nodemailer';
-import type { MailTransportMode, NodeEnvironment } from '../config/env.js';
+import {
+  ALLOW_ALL_RECIPIENTS,
+  type MailTransportMode,
+  type NodeEnvironment,
+} from '../config/env.js';
 import type { EmailKind, RenderedEmail } from './templates.js';
 
 export type MailSettings = {
@@ -15,7 +19,7 @@ export type MailSettings = {
   password: string | null;
   from: string | null;
   allowedRecipients: string[];
-  /** Directory for development capture files; null keeps captures in memory only. */
+  /** Opt-in directory for capture-mode files; null keeps captures in memory only. Unused in smtp mode. */
   captureDir: string | null;
 };
 
@@ -52,13 +56,22 @@ export class MailDelivery {
     private readonly log: MailLog,
   ) {
     this.transport = settings.mode === 'smtp' ? createSmtpTransport(settings) : null;
+    if (!this.transport && settings.nodeEnv === 'development') {
+      log.warn('MAIL_TRANSPORT=capture: account emails are not delivered', {
+        captureFiles: settings.captureDir !== null,
+        context: 'MailDelivery',
+      });
+    }
   }
 
   get mode(): MailTransportMode {
     return this.settings.mode;
   }
 
-  /** Delivers one message. Never throws: callers have already committed state. */
+  /**
+   * Delivers one message. Never throws: callers have already committed state.
+   * In smtp mode a failed send is reported as 'failed'; it never falls back to capture.
+   */
   async send(message: OutboundEmail): Promise<DeliveryResult> {
     if (!this.transport) {
       await this.capture(message);
@@ -66,10 +79,10 @@ export class MailDelivery {
     }
 
     if (!this.isAllowed(message.to)) {
-      this.log.warn('Account email suppressed by development allowlist', {
-        template: message.template,
-        context: 'MailDelivery',
-      });
+      this.log.warn(
+        'Account email NOT sent: recipient is not in MAIL_DEV_ALLOWED_RECIPIENTS. Add the address or its @domain (comma-separated), or set MAIL_DEV_ALLOWED_RECIPIENTS=* to allow every recipient in development, then restart the API.',
+        { template: message.template, context: 'MailDelivery' },
+      );
       return 'suppressed';
     }
 
@@ -112,7 +125,7 @@ export class MailDelivery {
     const address = recipient.trim().toLowerCase();
     const domain = address.slice(address.lastIndexOf('@'));
     return this.settings.allowedRecipients.some(
-      (entry) => entry === address || entry === domain,
+      (entry) => entry === ALLOW_ALL_RECIPIENTS || entry === address || entry === domain,
     );
   }
 

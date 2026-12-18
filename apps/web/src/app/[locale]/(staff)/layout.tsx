@@ -1,5 +1,6 @@
 'use client';
 
+import { ShieldCheck } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { useTranslations } from 'next-intl';
 import { AppShell } from '@/components/layouts/app-shell';
@@ -13,7 +14,10 @@ export default function StaffLayout({ children }: { children: ReactNode }) {
     <RequireAuth staff>
       <PublicHeader />
       <main id="main">
-        <AppShell title={t('admin')} links={[{ href: '/admin', label: t('admin') }]}>
+        <AppShell
+          title={t('admin')}
+          links={[{ href: '/admin', label: t('admin'), icon: ShieldCheck }]}
+        >
           {children}
         </AppShell>
       </main>

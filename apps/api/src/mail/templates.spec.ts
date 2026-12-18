@@ -62,6 +62,8 @@ describe('email templates', () => {
       if ('link' in template) {
         expect(email.text).toContain(template.link);
         expect(email.html).toContain(`href="${template.link}"`);
+        expect(email.html).not.toContain(`>${template.link}<`);
+        expect(email.html).toContain('Open the link directly');
       }
     }
   });

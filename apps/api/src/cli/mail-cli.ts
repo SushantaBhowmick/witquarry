@@ -44,7 +44,9 @@ async function sendTest(current: CliMailer, to: string | undefined): Promise<voi
     throw new Error('A recipient email address is required: mail:test you@example.com');
   }
   if (!current.delivery.isAllowed(to)) {
-    throw new Error('That recipient is not in MAIL_DEV_ALLOWED_RECIPIENTS.');
+    throw new Error(
+      'That recipient is not in MAIL_DEV_ALLOWED_RECIPIENTS. Add it or its @domain to that list (comma-separated), or set MAIL_DEV_ALLOWED_RECIPIENTS=* to allow every recipient in development.',
+    );
   }
 
   const result = await current.send({ email: to, fullName: null }, { kind: 'delivery-test' });

@@ -1,3 +1,4 @@
+import { ShieldCheck } from 'lucide-react';
 import { getTranslations, setRequestLocale } from 'next-intl/server';
 import { EmptyState } from '@/components/ui/empty-state';
 import { PageHeader } from '@/components/ui/page-header';
@@ -16,7 +17,7 @@ export default async function AdminPage({
   return (
     <div>
       <PageHeader title={t('title')} description={t('subtitle')} />
-      <EmptyState title={t('empty')} />
+      <EmptyState icon={ShieldCheck} title={t('empty')} />
     </div>
   );
 }

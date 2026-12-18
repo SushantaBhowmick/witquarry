@@ -37,7 +37,7 @@ export function NewPasswordField({
     <FormField
       id={id}
       label={label ?? t('password')}
-      hint={t('passwordHint')}
+      hint={error ? undefined : t('passwordHint')}
       error={error}
     >
       <PasswordInput

@@ -1,6 +1,6 @@
 'use client';
 
-import { MailCheck } from 'lucide-react';
+import { ArrowLeft, MailCheck } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { Link } from '@/i18n/navigation';
@@ -12,11 +12,13 @@ import {
   passwordRuleFailures,
   type PasswordRuleKey,
 } from '@/lib/auth/password-policy';
+import { rememberPendingEmail } from '@/lib/auth/verified-email';
+import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
-import { Card } from '@/components/ui/card';
 import { FormField } from '@/components/ui/form-field';
 import { Input } from '@/components/ui/input';
 import { PasswordInput } from '@/components/ui/password-input';
+import { AuthFooter, AuthHeading } from './auth-heading';
 import { ResendVerification } from './resend-verification';
 import { useApiErrorMessage } from './use-api-error';
 
@@ -24,6 +26,7 @@ export function RegisterForm() {
   const t = useTranslations('auth');
   const messageFor = useApiErrorMessage();
   const [fullName, setFullName] = useState('');
+  const [nameError, setNameError] = useState<string | null>(null);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [touchedPassword, setTouchedPassword] = useState(false);
@@ -48,11 +51,13 @@ export function RegisterForm() {
     setTouchedPassword(true);
     const trimmedName = fullName.trim().replace(/\s+/gu, ' ');
     if (!/[\p{L}\p{M}]/u.test(trimmedName)) {
-      setError(t('fullNameRequired'));
+      setNameError(t('fullNameRequired'));
+      document.getElementById('fullName')?.focus();
       return;
     }
     if (!isPasswordStrong(password)) {
       setError(null);
+      document.getElementById('password')?.focus();
       return;
     }
     setPending(true);
@@ -64,6 +69,7 @@ export function RegisterForm() {
         body: { fullName: trimmedName, email: trimmedEmail, password },
         retry: false,
       });
+      rememberPendingEmail(trimmedEmail);
       setPassword('');
       setTouchedPassword(false);
       setAcceptedEmail(trimmedEmail);
@@ -76,96 +82,92 @@ export function RegisterForm() {
 
   if (acceptedEmail) {
     return (
-      <Card>
-        <div
-          aria-hidden
-          className="mb-5 grid size-12 place-items-center rounded-full bg-primary/10 text-primary"
-        >
-          <MailCheck className="size-6" />
-        </div>
-        <h1 className="font-serif text-3xl">{t('checkEmailTitle')}</h1>
-        <p className="mt-3 text-foreground" role="status">
-          {t('checkEmailBody', { email: acceptedEmail })}
+      <div className="animate-rise-in">
+        <AuthHeading
+          icon={<MailCheck />}
+          title={t('checkEmailTitle')}
+          subtitle={t.rich('checkEmailBody', {
+            email: acceptedEmail,
+            b: (chunks) => <strong className="font-semibold break-all text-foreground">{chunks}</strong>,
+          })}
+        />
+        <p className="-mt-4 mb-6 text-sm text-muted" role="status">
+          {t('checkEmailHint')}
         </p>
-        <p className="mt-2 text-sm text-muted">{t('checkEmailHint')}</p>
-        <div className="mt-6">
-          <ResendVerification email={acceptedEmail} startCooledDown />
-        </div>
-        <div className="mt-4 flex flex-col gap-2 text-sm">
-          <button
-            type="button"
-            className="text-left text-primary hover:underline"
-            onClick={() => setAcceptedEmail(null)}
-          >
-            {t('useDifferentEmail')}
-          </button>
-          <Link href="/login" className="text-muted">
+        <ResendVerification email={acceptedEmail} startCooledDown />
+        <button
+          type="button"
+          className="mt-4 inline-flex items-center gap-1.5 text-sm font-medium text-primary hover:underline"
+          onClick={() => setAcceptedEmail(null)}
+        >
+          <ArrowLeft className="size-4" aria-hidden />
+          {t('useDifferentEmail')}
+        </button>
+        <AuthFooter>
+          <Link href="/login" className="font-medium text-primary hover:underline">
             {t('loginLink')}
           </Link>
-        </div>
-      </Card>
+        </AuthFooter>
+      </div>
     );
   }
 
   return (
-    <Card>
-      <h1 className="font-serif text-3xl">{t('registerTitle')}</h1>
-      <p className="mt-2 text-muted">{t('registerSubtitle')}</p>
-      <form className="mt-6 space-y-4" onSubmit={onSubmit} noValidate>
-          <FormField id="fullName" label={t('fullName')}>
-            <Input
-              id="fullName"
-              type="text"
-              autoComplete="name"
-              required
-              maxLength={120}
-              value={fullName}
-              onChange={(event) => setFullName(event.target.value)}
-            />
-          </FormField>
-          <FormField id="email" label={t('email')}>
-            <Input
-              id="email"
-              type="email"
-              autoComplete="email"
-              required
-              value={email}
-              onChange={(event) => setEmail(event.target.value)}
-            />
-          </FormField>
-          <FormField
+    <div>
+      <AuthHeading title={t('registerTitle')} subtitle={t('registerSubtitle')} />
+      <form className="space-y-5" onSubmit={onSubmit} noValidate>
+        <FormField id="fullName" label={t('fullName')} error={nameError ?? undefined}>
+          <Input
+            id="fullName"
+            type="text"
+            autoComplete="name"
+            required
+            maxLength={120}
+            value={fullName}
+            onChange={(event) => {
+              setFullName(event.target.value);
+              setNameError(null);
+            }}
+          />
+        </FormField>
+        <FormField id="email" label={t('email')}>
+          <Input
+            id="email"
+            type="email"
+            autoComplete="email"
+            required
+            value={email}
+            onChange={(event) => setEmail(event.target.value)}
+          />
+        </FormField>
+        <FormField
+          id="password"
+          label={t('password')}
+          hint={passwordError ? undefined : t('passwordHint')}
+          error={passwordError}
+        >
+          <PasswordInput
             id="password"
-            label={t('password')}
-            hint={t('passwordHint')}
-            error={passwordError}
-          >
-            <PasswordInput
-              id="password"
-              autoComplete="new-password"
-              required
-              minLength={PASSWORD_MIN_LENGTH}
-              maxLength={PASSWORD_MAX_LENGTH}
-              value={password}
-              aria-invalid={Boolean(passwordError)}
-              onBlur={() => setTouchedPassword(true)}
-              onChange={(event) => setPassword(event.target.value)}
-            />
-          </FormField>
-          {error ? (
-            <p className="text-sm text-error" role="alert">
-              {error}
-            </p>
-          ) : null}
-          <Button type="submit" className="w-full" loading={pending}>
-            {t('submitRegister')}
-          </Button>
+            autoComplete="new-password"
+            required
+            minLength={PASSWORD_MIN_LENGTH}
+            maxLength={PASSWORD_MAX_LENGTH}
+            value={password}
+            onBlur={() => setTouchedPassword(true)}
+            onChange={(event) => setPassword(event.target.value)}
+          />
+        </FormField>
+        {error ? <Alert tone="error">{error}</Alert> : null}
+        <Button type="submit" size="lg" className="w-full" loading={pending}>
+          {t('submitRegister')}
+        </Button>
       </form>
-      <p className="mt-4 text-sm">
-        <Link href="/login" className="text-muted">
+      <AuthFooter>
+        <Link href="/login" className="font-medium text-primary hover:underline">
           {t('loginLink')}
         </Link>
-      </p>
-    </Card>
+      </AuthFooter>
+    </div>
   );
 }
 

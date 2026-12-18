@@ -1,5 +1,6 @@
 'use client';
 
+import { PenLine } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { useTranslations } from 'next-intl';
 import { AppShell } from '@/components/layouts/app-shell';
@@ -13,7 +14,10 @@ export default function CreatorLayout({ children }: { children: ReactNode }) {
     <RequireAuth creator>
       <PublicHeader />
       <main id="main">
-        <AppShell title={t('creator')} links={[{ href: '/creator', label: t('creator') }]}>
+        <AppShell
+          title={t('creator')}
+          links={[{ href: '/creator', label: t('creator'), icon: PenLine }]}
+        >
           {children}
         </AppShell>
       </main>

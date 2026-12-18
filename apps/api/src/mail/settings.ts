@@ -14,9 +14,15 @@ export type MailConfigSource = Pick<
   | 'smtpPassword'
   | 'smtpFrom'
   | 'mailDevAllowedRecipients'
+  | 'mailCaptureFiles'
 >;
 
 export function mailSettings(config: MailConfigSource): MailSettings {
+  const writeFiles =
+    config.mailCaptureFiles &&
+    config.mailTransport === 'capture' &&
+    config.nodeEnv === 'development';
+
   return {
     nodeEnv: config.nodeEnv,
     mode: config.mailTransport,
@@ -28,9 +34,6 @@ export function mailSettings(config: MailConfigSource): MailSettings {
     password: config.smtpPassword,
     from: config.smtpFrom,
     allowedRecipients: config.mailDevAllowedRecipients,
-    captureDir:
-      config.nodeEnv === 'development'
-        ? path.join(findRepoRoot(), 'apps', 'api', 'tmp', 'mail')
-        : null,
+    captureDir: writeFiles ? path.join(findRepoRoot(), 'apps', 'api', 'tmp', 'mail') : null,
   };
 }

@@ -44,12 +44,12 @@ export type EmailContent = {
 };
 
 const BRAND = {
-  canvas: '#F8F8F5',
+  canvas: '#F7F6F2',
   surface: '#FFFFFF',
-  foreground: '#18232D',
-  muted: '#526170',
+  foreground: '#182B30',
+  muted: '#64748B',
   primary: '#155E63',
-  border: '#DCE2E5',
+  border: '#E2E5E3',
   success: '#166534',
   error: '#B42318',
 } as const;
@@ -193,9 +193,8 @@ function renderAction(
   const href = escapeHtml(safeHttpUrl(action.url));
   return `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:8px 0 24px;"><tr><td align="center" bgcolor="${BRAND.primary}" style="border-radius:10px;background:${BRAND.primary};">
 <a href="${href}" target="_blank" rel="noopener" style="display:inline-block;padding:14px 24px;font-family:${SANS};font-size:16px;font-weight:600;line-height:20px;color:#FFFFFF;text-decoration:none;border-radius:10px;">${escapeHtml(action.label)}</a>
-</td></tr></table>
-<p style="margin:0 0 8px;font-family:${SANS};font-size:13px;line-height:20px;color:${BRAND.muted};">${escapeHtml(copy.fallbackLink)}</p>
-<p style="margin:0 0 24px;font-family:${SANS};font-size:13px;line-height:20px;word-break:break-all;"><a href="${href}" target="_blank" rel="noopener" style="color:${BRAND.primary};text-decoration:underline;">${escapeHtml(action.url)}</a></p>`;
+  </td></tr></table>
+<p style="margin:0 0 24px;font-family:${SANS};font-size:13px;line-height:20px;color:${BRAND.muted};">${escapeHtml(copy.fallbackLead)} <a href="${href}" target="_blank" rel="noopener" style="color:${BRAND.primary};font-weight:600;text-decoration:underline;">${escapeHtml(copy.fallbackLabel)}</a></p>`;
 }
 
 function safeHttpUrl(value: string): string {

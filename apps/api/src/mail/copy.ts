@@ -5,7 +5,8 @@ export type EmailLocale = 'en';
 export type EmailCopy = {
   greeting: (name: string | null) => string;
   signOff: string;
-  fallbackLink: string;
+  fallbackLead: string;
+  fallbackLabel: string;
   footerReason: (email: string) => string;
   footerAutomated: string;
   footerTagline: string;
@@ -27,7 +28,8 @@ const ROLE_LABELS: Record<string, string> = {
 const en: EmailCopy = {
   greeting: (name) => (name ? `Hi ${name},` : 'Hi there,'),
   signOff: '— The Witquarry team',
-  fallbackLink: 'If the button does not work, copy this link into your browser:',
+  fallbackLead: 'Button not working?',
+  fallbackLabel: 'Open the link directly',
   footerReason: (email) =>
     `You are receiving this email because it concerns the Witquarry account for ${email}.`,
   footerAutomated: 'This is an automated message. Replies are not monitored.',

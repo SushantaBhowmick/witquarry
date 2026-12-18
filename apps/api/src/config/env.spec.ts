@@ -44,6 +44,7 @@ describe('validateEnv', () => {
       smtpPassword: null,
       smtpFrom: null,
       mailDevAllowedRecipients: [],
+      mailCaptureFiles: false,
       emailLinkOrigin: 'http://localhost:3000',
       authLoginLimit: 10,
       authLoginWindowSeconds: 900,
@@ -148,6 +149,9 @@ describe('validateEnv', () => {
       mailDevAllowedRecipients: ['founder@witquarry.example', '@team.example'],
     });
     expect(validateEnv(smtp({ SMTP_PORT: '465' })).smtpSecure).toBe(true);
+    expect(
+      validateEnv(smtp({ MAIL_DEV_ALLOWED_RECIPIENTS: ' * ' })).mailDevAllowedRecipients,
+    ).toEqual(['*']);
 
     const failures: Array<[Record<string, unknown>, RegExp]> = [
       [{ SMTP_HOST: '' }, /SMTP_HOST is required when MAIL_TRANSPORT=smtp/],
@@ -158,6 +162,7 @@ describe('validateEnv', () => {
       [{ MAIL_DEV_ALLOWED_RECIPIENTS: '' }, /MAIL_DEV_ALLOWED_RECIPIENTS is required/],
       [{ MAIL_DEV_ALLOWED_RECIPIENTS: 'nobody' }, /must list email addresses/],
       [{ MAIL_TRANSPORT: 'sendgrid' }, /MAIL_TRANSPORT must be capture or smtp/],
+      [{ MAIL_CAPTURE_FILES: 'true' }, /MAIL_CAPTURE_FILES is only allowed/],
     ];
     for (const [extra, expected] of failures) {
       try {
@@ -169,6 +174,18 @@ describe('validateEnv', () => {
         expect(message).not.toContain(password);
       }
     }
+  });
+
+  it('keeps capture files opt-in for development capture mode only', () => {
+    const base = { DATABASE_URL: databaseUrl, MAIL_TRANSPORT: 'capture' };
+    expect(validateEnv(withSecrets(base)).mailCaptureFiles).toBe(false);
+    expect(
+      validateEnv(withSecrets({ ...base, MAIL_CAPTURE_FILES: 'true' })).mailCaptureFiles,
+    ).toBe(true);
+    expect(
+      validateEnv(withSecrets({ ...base, NODE_ENV: 'test', MAIL_CAPTURE_FILES: 'true' }))
+        .mailCaptureFiles,
+    ).toBe(false);
   });
 
   it('forces capture in tests and smtp in production', () => {

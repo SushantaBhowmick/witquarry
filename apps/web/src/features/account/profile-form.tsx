@@ -7,7 +7,7 @@ import { apiRequest } from '@/lib/api/client';
 import type { PublicUser } from '@/lib/api/types';
 import { useAuth } from '@/lib/auth/provider';
 import { Button } from '@/components/ui/button';
-import { Card } from '@/components/ui/card';
+import { SectionCard } from '@/components/ui/card';
 import { FormField } from '@/components/ui/form-field';
 import { Input } from '@/components/ui/input';
 import { useApiErrorMessage } from '@/features/auth/use-api-error';
@@ -52,10 +52,17 @@ export function ProfileForm() {
   }
 
   return (
-    <Card id="profile">
-      <h2 className="font-serif text-2xl">{t('profileTitle')}</h2>
-      <p className="mt-1 text-sm text-muted">{t('profileSubtitle')}</p>
-      <form className="mt-6 space-y-4" onSubmit={onSubmit} noValidate>
+    <SectionCard
+      id="profile"
+      title={t('profileTitle')}
+      description={t('profileSubtitle')}
+      footer={
+        <Button type="submit" form="profile-form" loading={pending} disabled={unchanged}>
+          {t('saveName')}
+        </Button>
+      }
+    >
+      <form id="profile-form" className="max-w-md space-y-5" onSubmit={onSubmit} noValidate>
         <FormField id="fullName" label={auth('fullName')} error={error ?? undefined}>
           <Input
             id="fullName"
@@ -64,17 +71,16 @@ export function ProfileForm() {
             required
             maxLength={120}
             value={fullName}
-            aria-invalid={Boolean(error)}
             onChange={(event) => {
               setFullName(event.target.value);
               setError(null);
             }}
           />
         </FormField>
-        <Button type="submit" loading={pending} disabled={unchanged}>
-          {t('saveName')}
-        </Button>
+        <FormField id="profile-email" label={t('email')}>
+          <Input id="profile-email" type="email" value={session.user?.email ?? ''} disabled readOnly />
+        </FormField>
       </form>
-    </Card>
+    </SectionCard>
   );
 }

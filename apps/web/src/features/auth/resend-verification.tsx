@@ -3,6 +3,8 @@
 import { useEffect, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { apiRequest } from '@/lib/api/client';
+import { rememberPendingEmail } from '@/lib/auth/verified-email';
+import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { FormField } from '@/components/ui/form-field';
 import { Input } from '@/components/ui/input';
@@ -47,6 +49,7 @@ export function ResendVerification({
         body: { email: email.trim() },
         retry: false,
       });
+      rememberPendingEmail(email.trim());
       setSent(true);
       setCooldown(COOLDOWN_SECONDS);
     } catch (err) {
@@ -79,16 +82,8 @@ export function ResendVerification({
       >
         {cooldown > 0 ? t('resendCooldown', { seconds: cooldown }) : t('resendSubmit')}
       </Button>
-      {sent ? (
-        <p className="text-sm text-success" role="status">
-          {t('resendAccepted')}
-        </p>
-      ) : null}
-      {error ? (
-        <p className="text-sm text-error" role="alert">
-          {error}
-        </p>
-      ) : null}
+      {sent ? <Alert tone="success">{t('resendAccepted')}</Alert> : null}
+      {error ? <Alert tone="error">{error}</Alert> : null}
     </form>
   );
 }

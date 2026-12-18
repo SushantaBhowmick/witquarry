@@ -114,6 +114,10 @@ export class AppConfigService {
     return this.config.get('mailDevAllowedRecipients', { infer: true });
   }
 
+  get mailCaptureFiles(): boolean {
+    return this.config.get('mailCaptureFiles', { infer: true });
+  }
+
   get smtpUser(): string | null {
     return this.config.get('smtpUser', { infer: true });
   }

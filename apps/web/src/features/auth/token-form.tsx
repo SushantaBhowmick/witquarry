@@ -1,17 +1,23 @@
 'use client';
 
+import { CircleAlert, KeyRound, MailQuestion } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { Link, useRouter } from '@/i18n/navigation';
 import { apiRequest } from '@/lib/api/client';
 import { isPasswordStrong } from '@/lib/auth/password-policy';
+import { markPendingEmailVerified } from '@/lib/auth/verified-email';
+import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
-import { Card } from '@/components/ui/card';
 import { FormField } from '@/components/ui/form-field';
 import { Input } from '@/components/ui/input';
+import { Spinner } from '@/components/ui/spinner';
+import { AuthFooter, AuthHeading } from './auth-heading';
 import { useApiErrorMessage } from './use-api-error';
 import { NewPasswordField } from './password-field';
 import { ResendVerification } from './resend-verification';
+
+const REDIRECT_SECONDS = 4;
 
 /** Survives remounts: the token is stripped from the URL on first read, so later mounts can't see it. */
 let takenToken: { pathname: string; token: string } | null = null;
@@ -35,75 +41,144 @@ function forgetToken() {
   takenToken = null;
 }
 
-function useUrlToken(): string | null {
-  const [token, setToken] = useState<string | null>(null);
+/** `undefined` until the URL has been read on the client. */
+function useUrlToken(): string | null | undefined {
+  const [token, setToken] = useState<string | null | undefined>(undefined);
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- the URL is only readable after mount
     setToken(takeTokenFromUrl());
   }, []);
   return token;
 }
 
+/** One request per token, even when Strict Mode or a remount runs the effect twice. */
+const verifications = new Map<string, Promise<void>>();
+
+function verifyOnce(token: string): Promise<void> {
+  let request = verifications.get(token);
+  if (!request) {
+    request = apiRequest('/auth/verify-email', {
+      method: 'POST',
+      body: { token },
+      retry: false,
+    }).then(() => undefined);
+    verifications.set(token, request);
+  }
+  return request;
+}
+
+type VerifyOutcome = { status: 'success' } | { status: 'error'; message: string };
+
 export function VerifyEmailForm() {
   const t = useTranslations('auth');
   const messageFor = useApiErrorMessage();
-  const router = useRouter();
   const token = useUrlToken();
-  const [error, setError] = useState<string | null>(null);
-  const [pending, setPending] = useState(false);
-  const [done, setDone] = useState(false);
+  const [outcome, setOutcome] = useState<VerifyOutcome | null>(null);
 
-  async function onSubmit(event: React.FormEvent) {
-    event.preventDefault();
-    if (!token || pending) {
+  useEffect(() => {
+    if (!token) {
       return;
     }
-    setPending(true);
-    setError(null);
-    try {
-      await apiRequest('/auth/verify-email', {
-        method: 'POST',
-        body: { token },
-        retry: false,
+    let active = true;
+    verifyOnce(token)
+      .then(() => {
+        forgetToken();
+        markPendingEmailVerified();
+        if (active) {
+          setOutcome({ status: 'success' });
+        }
+      })
+      .catch((err: unknown) => {
+        if (active) {
+          setOutcome({ status: 'error', message: messageFor(err) });
+        }
       });
-      forgetToken();
-      setDone(true);
-      setTimeout(() => router.replace('/login'), 1200);
-    } catch (err) {
-      setError(messageFor(err));
-    } finally {
-      setPending(false);
-    }
+    return () => {
+      active = false;
+    };
+  }, [token, messageFor]);
+
+  if (outcome?.status === 'success') {
+    return <VerifiedSuccess />;
+  }
+
+  if (outcome?.status === 'error' || token === null) {
+    return (
+      <div>
+        <AuthHeading
+          icon={<MailQuestion />}
+          tone="error"
+          title={t('verifyInvalidTitle')}
+          subtitle={outcome?.status === 'error' ? outcome.message : t('verifyMissing')}
+        />
+        <p className="-mt-4 mb-6 text-sm text-muted">{t('verifyFailedHint')}</p>
+        <ResendVerification />
+        <AuthFooter>
+          <Link href="/login" className="font-medium text-primary hover:underline">
+            {t('loginLink')}
+          </Link>
+        </AuthFooter>
+      </div>
+    );
   }
 
   return (
-    <Card>
-      <h1 className="font-serif text-3xl">{t('verifyTitle')}</h1>
-      <p className="mt-2 text-muted">{t('verifySubtitle')}</p>
-      {done ? (
-        <p className="mt-6 text-success" role="status">
-          {t('verifySuccess')}
-        </p>
-      ) : token && !error ? (
-        <form className="mt-6" onSubmit={onSubmit}>
-          <Button type="submit" className="w-full" loading={pending}>
-            {t('verifySubmit')}
-          </Button>
-        </form>
-      ) : (
-        <div className="mt-6 space-y-4">
-          <p className="text-sm text-error" role="alert">
-            {error ?? t('verifyMissing')}
-          </p>
-          <p className="text-sm text-muted">{t('verifyFailedHint')}</p>
-          <ResendVerification />
-        </div>
-      )}
-      <p className="mt-4 text-sm">
-        <Link href="/login" className="text-muted">
-          {t('loginLink')}
-        </Link>
+    <div className="flex flex-col items-center py-10 text-center" aria-live="polite">
+      <Spinner className="size-8 border-[3px] text-primary" label={t('verifyingTitle')} />
+      <h1 className="mt-6 font-serif text-[1.75rem] leading-tight text-foreground">
+        {t('verifyingTitle')}
+      </h1>
+      <p className="mt-2 text-muted">{t('verifyingBody')}</p>
+    </div>
+  );
+}
+
+function VerifiedSuccess() {
+  const t = useTranslations('auth');
+  const router = useRouter();
+  const [seconds, setSeconds] = useState(REDIRECT_SECONDS);
+  const destination = '/login?verified=1';
+
+  useEffect(() => {
+    if (seconds <= 0) {
+      router.replace(destination);
+      return;
+    }
+    const timer = setTimeout(() => setSeconds((value) => value - 1), 1000);
+    return () => clearTimeout(timer);
+  }, [seconds, router]);
+
+  return (
+    <div className="flex flex-col items-center text-center" role="status">
+      <svg viewBox="0 0 72 72" className="animate-pop size-20" aria-hidden>
+        <circle cx="36" cy="36" r="36" className="fill-success-soft" />
+        <circle cx="36" cy="36" r="26" className="fill-success" />
+        <path
+          d="M24.5 36.5 32 44l15.5-15.5"
+          pathLength={1}
+          className="animate-draw"
+          fill="none"
+          stroke="#fff"
+          strokeWidth="4.5"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      </svg>
+      <h1 className="animate-rise-in mt-7 font-serif text-[2rem] leading-tight tracking-tight text-foreground [animation-delay:200ms]">
+        {t('verifiedTitle')}
+      </h1>
+      <p className="animate-rise-in mt-2 max-w-sm text-[0.9375rem] text-muted [animation-delay:280ms]">
+        {t('verifiedBody')}
       </p>
-    </Card>
+      <div className="animate-rise-in mt-8 w-full [animation-delay:360ms]">
+        <Button asChild size="lg" className="w-full">
+          <Link href={destination}>{t('verifiedContinue')}</Link>
+        </Button>
+        <p className="mt-3 text-sm text-muted" aria-live="off">
+          {t('verifiedRedirect', { seconds: Math.max(seconds, 0) })}
+        </p>
+      </div>
+    </div>
   );
 }
 
@@ -136,45 +211,46 @@ export function ForgotPasswordForm() {
     }
   }
 
-  return (
-    <Card>
-      <h1 className="font-serif text-3xl">{t('forgotTitle')}</h1>
-      <p className="mt-2 text-muted">{t('forgotSubtitle')}</p>
-      {accepted ? (
-        <p className="mt-6 text-success" role="status">
-          {t('forgotAccepted')}
-        </p>
-      ) : (
-        <form className="mt-6 space-y-4" onSubmit={onSubmit}>
-          <FormField id="email" label={t('email')}>
-            <Input
-              id="email"
-              type="email"
-              autoComplete="email"
-              required
-              value={email}
-              onChange={(event) => setEmail(event.target.value)}
-            />
-          </FormField>
-          {error ? (
-            <p className="text-sm text-error" role="alert">
-              {error}
-            </p>
-          ) : null}
-          <Button type="submit" className="w-full" loading={pending}>
-            {t('forgotSubmit')}
-          </Button>
-        </form>
-      )}
-      <div className="mt-4 flex flex-col gap-2 text-sm">
-        <Link href="/login" className="text-primary">
-          {t('loginLink')}
-        </Link>
-        <Link href="/register" className="text-muted">
-          {t('registerLink')}
-        </Link>
+  if (accepted) {
+    return (
+      <div className="animate-rise-in">
+        <AuthHeading
+          icon={<KeyRound />}
+          title={t('forgotAcceptedTitle')}
+          subtitle={t('forgotAccepted')}
+        />
+        <Button asChild variant="secondary" size="lg" className="w-full">
+          <Link href="/login">{t('backToLogin')}</Link>
+        </Button>
       </div>
-    </Card>
+    );
+  }
+
+  return (
+    <div>
+      <AuthHeading title={t('forgotTitle')} subtitle={t('forgotSubtitle')} />
+      <form className="space-y-5" onSubmit={onSubmit}>
+        <FormField id="email" label={t('email')}>
+          <Input
+            id="email"
+            type="email"
+            autoComplete="email"
+            required
+            value={email}
+            onChange={(event) => setEmail(event.target.value)}
+          />
+        </FormField>
+        {error ? <Alert tone="error">{error}</Alert> : null}
+        <Button type="submit" size="lg" className="w-full" loading={pending}>
+          {t('forgotSubmit')}
+        </Button>
+      </form>
+      <AuthFooter>
+        <Link href="/login" className="font-medium text-primary hover:underline">
+          {t('backToLogin')}
+        </Link>
+      </AuthFooter>
+    </div>
   );
 }
 
@@ -206,7 +282,7 @@ export function ResetPasswordForm() {
       });
       forgetToken();
       setDone(true);
-      setTimeout(() => router.replace('/login'), 1200);
+      setTimeout(() => router.replace('/login'), 1600);
     } catch (err) {
       setError(messageFor(err));
     } finally {
@@ -214,35 +290,61 @@ export function ResetPasswordForm() {
     }
   }
 
+  if (token === undefined) {
+    return (
+      <div className="flex justify-center py-16">
+        <Spinner className="size-7 border-[3px] text-primary" />
+      </div>
+    );
+  }
+
+  if (token === null) {
+    return (
+      <div>
+        <AuthHeading
+          icon={<CircleAlert />}
+          tone="error"
+          title={t('verifyInvalidTitle')}
+          subtitle={t('resetMissing')}
+        />
+        <Button asChild size="lg" className="w-full">
+          <Link href="/forgot-password">{t('forgotSubmit')}</Link>
+        </Button>
+        <AuthFooter>
+          <Link href="/login" className="font-medium text-primary hover:underline">
+            {t('backToLogin')}
+          </Link>
+        </AuthFooter>
+      </div>
+    );
+  }
+
+  if (done) {
+    return (
+      <div className="animate-rise-in">
+        <AuthHeading icon={<KeyRound />} tone="success" title={t('resetSuccess')} />
+        <Button asChild size="lg" className="w-full">
+          <Link href="/login">{t('backToLogin')}</Link>
+        </Button>
+      </div>
+    );
+  }
+
   return (
-    <Card>
-      <h1 className="font-serif text-3xl">{t('resetTitle')}</h1>
-      {!token ? (
-        <p className="mt-6 text-error" role="alert">
-          {t('resetMissing')}
-        </p>
-      ) : done ? (
-        <p className="mt-6 text-success" role="status">
-          {t('resetSuccess')}
-        </p>
-      ) : (
-        <form className="mt-6 space-y-4" onSubmit={onSubmit} noValidate>
-          <NewPasswordField value={password} onChange={setPassword} />
-          {error ? (
-            <p className="text-sm text-error" role="alert">
-              {error}
-            </p>
-          ) : null}
-          <Button type="submit" className="w-full" loading={pending}>
-            {t('resetSubmit')}
-          </Button>
-        </form>
-      )}
-      <p className="mt-4 text-sm">
-        <Link href="/login" className="text-muted">
-          {t('loginLink')}
+    <div>
+      <AuthHeading title={t('resetTitle')} subtitle={t('resetSubtitle')} />
+      <form className="space-y-5" onSubmit={onSubmit} noValidate>
+        <NewPasswordField value={password} onChange={setPassword} />
+        {error ? <Alert tone="error">{error}</Alert> : null}
+        <Button type="submit" size="lg" className="w-full" loading={pending}>
+          {t('resetSubmit')}
+        </Button>
+      </form>
+      <AuthFooter>
+        <Link href="/login" className="font-medium text-primary hover:underline">
+          {t('backToLogin')}
         </Link>
-      </p>
-    </Card>
+      </AuthFooter>
+    </div>
   );
 }

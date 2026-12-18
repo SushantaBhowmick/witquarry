@@ -4,7 +4,6 @@ import { Eye, EyeOff } from 'lucide-react';
 import { useState, type InputHTMLAttributes } from 'react';
 import { useTranslations } from 'next-intl';
 import { cn } from '@/lib/utils';
-import { Button } from './button';
 import { Input } from './input';
 
 export function PasswordInput({
@@ -17,21 +16,20 @@ export function PasswordInput({
   return (
     <div className="relative">
       <Input
+        {...props}
         className={cn('pr-12', className)}
         type={visible ? 'text' : 'password'}
-        autoComplete={props.autoComplete}
-        {...props}
       />
-      <Button
+      <button
         type="button"
-        variant="ghost"
-        size="icon"
-        className="absolute top-0 right-0"
+        className="absolute top-1/2 right-1.5 grid size-9 -translate-y-1/2 place-items-center rounded-sm text-muted transition-colors hover:bg-surface-muted hover:text-foreground"
         aria-label={visible ? t('hidePassword') : t('showPassword')}
+        aria-pressed={visible}
+        aria-controls={props.id}
         onClick={() => setVisible((value) => !value)}
       >
-        {visible ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
-      </Button>
+        {visible ? <EyeOff className="size-[18px]" /> : <Eye className="size-[18px]" />}
+      </button>
     </div>
   );
 }

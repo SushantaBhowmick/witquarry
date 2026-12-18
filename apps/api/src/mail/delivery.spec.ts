@@ -1,3 +1,6 @@
+import { mkdtemp, readdir, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import nodemailer from 'nodemailer';
 import { MailDelivery, type MailSettings, type OutboundEmail } from './delivery.js';
 
@@ -94,6 +97,51 @@ describe('MailDelivery', () => {
     );
     await expect(delivery.send({ ...message, to: 'Writer@Team.example' })).resolves.toBe('sent');
     expect(transport.sendMail).toHaveBeenCalledTimes(1);
+    expect(delivery.captured).toHaveLength(0);
+  });
+
+  it('never writes capture files in smtp mode, even when a directory is configured', async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), 'wq-mail-'));
+    try {
+      fakeTransport(async () => {
+        throw Object.assign(new Error('down'), { code: 'ECONNECTION' });
+      });
+      const delivery = new MailDelivery(settings({ captureDir: dir }), recorder().log);
+
+      await expect(delivery.send(message)).resolves.toBe('failed');
+      await expect(delivery.send({ ...message, to: 'stranger@other.example' })).resolves.toBe(
+        'suppressed',
+      );
+      expect(delivery.captured).toHaveLength(0);
+      expect(await readdir(dir)).toEqual([]);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('writes capture files only when a directory is opted in, without logging content', async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), 'wq-mail-'));
+    try {
+      const { entries, log } = recorder();
+      const delivery = new MailDelivery(settings({ mode: 'capture', captureDir: dir }), log);
+      await expect(delivery.send(message)).resolves.toBe('captured');
+
+      expect((await readdir(dir)).sort()).toEqual([
+        expect.stringMatching(/-password-reset\.html$/),
+        expect.stringMatching(/-password-reset\.json$/),
+      ]);
+      const logged = JSON.stringify(entries);
+      expect(logged).not.toContain(token);
+      expect(logged).not.toContain('reader@example.com');
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('allows every development recipient with the * allowlist entry', () => {
+    fakeTransport(async () => ({}));
+    const delivery = new MailDelivery(settings({ allowedRecipients: ['*'] }), recorder().log);
+    expect(delivery.isAllowed('anyone@other.example')).toBe(true);
   });
 
   it('ignores the development allowlist in production', () => {

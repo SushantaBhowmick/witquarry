@@ -5,6 +5,8 @@ import { fileURLToPath } from 'node:url';
 export const NODE_ENVIRONMENTS = ['development', 'test', 'production'] as const;
 export const LOG_LEVELS = ['debug', 'info', 'warn', 'error'] as const;
 export const MAIL_TRANSPORTS = ['capture', 'smtp'] as const;
+/** MAIL_DEV_ALLOWED_RECIPIENTS value that lets development SMTP mail reach any recipient. */
+export const ALLOW_ALL_RECIPIENTS = '*';
 
 export type NodeEnvironment = (typeof NODE_ENVIRONMENTS)[number];
 export type LogLevel = (typeof LOG_LEVELS)[number];
@@ -38,6 +40,8 @@ export type AppEnv = {
   smtpPassword: string | null;
   smtpFrom: string | null;
   mailDevAllowedRecipients: string[];
+  /** Opt-in: write captured emails to apps/api/tmp/mail (capture transport, development only). */
+  mailCaptureFiles: boolean;
   emailLinkOrigin: string;
   authLoginLimit: number;
   authLoginWindowSeconds: number;
@@ -247,6 +251,7 @@ export function validateEnv(source: Record<string, unknown>): AppEnv {
     smtpPassword: mail.password,
     smtpFrom: mail.from,
     mailDevAllowedRecipients: mail.allowedRecipients,
+    mailCaptureFiles: mail.captureFiles,
     emailLinkOrigin,
     authLoginLimit,
     authLoginWindowSeconds,
@@ -500,6 +505,7 @@ function readMail(
   password: string | null;
   from: string | null;
   allowedRecipients: string[];
+  captureFiles: boolean;
 } {
   const transport = readMailTransport(source.MAIL_TRANSPORT, nodeEnv, errors);
   const port = readBoundedInt(source.SMTP_PORT, 'SMTP_PORT', 587, 1, 65535, errors);
@@ -507,14 +513,9 @@ function readMail(
   const user = readOptionalText(source.SMTP_USER);
   const password = readOptionalText(source.SMTP_PASSWORD);
   const from = readOptionalText(source.SMTP_FROM);
-
-  console.log('transport', transport);
-  console.log('port', port);
-  console.log('host', host);
-  console.log('user', user);
-  console.log('password', password);
-  console.log('from', from);
-  
+  const captureFiles =
+    nodeEnv !== 'test' &&
+    readFlagOr(source.MAIL_CAPTURE_FILES, 'MAIL_CAPTURE_FILES', false, errors);
   const secure = readFlagOr(source.SMTP_SECURE, 'SMTP_SECURE', port === 465, errors);
   const requireTls = readFlagOr(
     source.SMTP_REQUIRE_TLS,
@@ -529,6 +530,10 @@ function readMail(
 
   if (user && !password) {
     errors.push('SMTP_PASSWORD is required when SMTP_USER is set');
+  }
+
+  if (captureFiles && (transport !== 'capture' || nodeEnv !== 'development')) {
+    errors.push('MAIL_CAPTURE_FILES is only allowed with MAIL_TRANSPORT=capture in development');
   }
 
   if (transport === 'smtp') {
@@ -563,6 +568,7 @@ function readMail(
     password,
     from,
     allowedRecipients,
+    captureFiles,
   };
 }
 
@@ -614,12 +620,15 @@ function readRecipientAllowlist(value: unknown, errors: string[]): string[] {
     .split(',')
     .map((entry) => entry.trim().toLowerCase())
     .filter((entry) => entry.length > 0);
+  if (entries.includes(ALLOW_ALL_RECIPIENTS)) {
+    return [ALLOW_ALL_RECIPIENTS];
+  }
   const valid = entries.every((entry) =>
     /^(?:[^\s@,]+@|@)[^\s@,]+\.[^\s@,]+$/.test(entry),
   );
   if (!valid) {
     errors.push(
-      'MAIL_DEV_ALLOWED_RECIPIENTS must list email addresses or @domain entries',
+      'MAIL_DEV_ALLOWED_RECIPIENTS must list email addresses, @domain entries, or * for every recipient',
     );
     return [];
   }
