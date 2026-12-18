@@ -10,7 +10,7 @@ import { configureApp } from '../src/configure-app.js';
 import { PrismaService } from '../src/database/prisma.service.js';
 
 const ORIGIN = 'http://localhost:3000';
-const PASSWORD = 'correct-horse-battery';
+const PASSWORD = 'Correct-horse1!';
 const jwtSecret = process.env.JWT_SECRET ?? '';
 
 type Agent = ReturnType<typeof request.agent>;
@@ -48,12 +48,14 @@ describe('Authentication', () => {
   it('registers only a member and does not reveal duplicate emails', async () => {
     const server = app.getHttpServer();
     await post(server, '/api/v1/auth/register', {
+      fullName: 'Reader Example',
       email: 'Reader@Example.com',
       password: PASSWORD,
       role: 'OWNER',
     }).expect(400);
 
     const created = await post(server, '/api/v1/auth/register', {
+      fullName: 'Reader Example',
       email: 'Reader@Example.com',
       password: PASSWORD,
     }).expect(202);
@@ -61,6 +63,7 @@ describe('Authentication', () => {
     expect(JSON.stringify(created.body)).not.toContain('passwordHash');
 
     const duplicate = await post(server, '/api/v1/auth/register', {
+      fullName: 'Reader Example',
       email: 'reader@example.com',
       password: PASSWORD,
     }).expect(202);
@@ -70,7 +73,102 @@ describe('Authentication', () => {
       include: { roleGrants: { include: { role: true } } },
     });
     expect(user?.status).toBe('PENDING');
+    expect(user?.fullName).toBe('Reader Example');
     expect(user?.roleGrants.map((grant) => grant.role.key)).toEqual(['MEMBER']);
+  });
+
+  it('requires a valid full name and accepts any script', async () => {
+    const server = app.getHttpServer();
+    const base = { email: 'names@example.com', password: PASSWORD };
+    const missing = await post(server, '/api/v1/auth/register', base).expect(400);
+    expect(missing.body.error.fields).toEqual(
+      expect.arrayContaining([expect.objectContaining({ field: 'fullName' })]),
+    );
+    for (const fullName of ['   ', 'Ada\u0000', 'Ada\u202Eecalevol', 'a'.repeat(121)]) {
+      await post(server, '/api/v1/auth/register', { ...base, fullName }).expect(400);
+    }
+
+    await post(server, '/api/v1/auth/register', {
+      ...base,
+      fullName: '  José   Ñúñez  李  ',
+    }).expect(202);
+    const user = await prisma.client.user.findFirstOrThrow();
+    expect(user.fullName).toBe('José Ñúñez 李');
+  });
+
+  it('sends locale-prefixed links and exactly one welcome email', async () => {
+    const server = app.getHttpServer();
+    await register(server, 'welcome@example.com');
+    const verification = mailer.captured.find((item) => item.template === 'email-verification');
+    expect(verification?.text).toMatch(/http:\/\/localhost:3000\/en\/verify-email\?token=/);
+    expect(verification?.html).toContain('Hi Test User,');
+
+    const token = tokenFrom('email-verification');
+    await post(server, '/api/v1/auth/verify-email', { token }).expect(200);
+    await post(server, '/api/v1/auth/verify-email', { token }).expect(400);
+    await post(server, '/api/v1/auth/resend-verification', {
+      email: 'welcome@example.com',
+    }).expect(202);
+    expect(mailer.captured.filter((item) => item.template === 'welcome')).toHaveLength(1);
+    expect(
+      mailer.captured.filter((item) => item.template === 'email-verification'),
+    ).toHaveLength(1);
+
+    await post(server, '/api/v1/auth/forgot-password', {
+      email: 'welcome@example.com',
+    }).expect(202);
+    expect(
+      mailer.captured.find((item) => item.template === 'password-reset')?.text,
+    ).toMatch(/http:\/\/localhost:3000\/en\/reset-password\?token=/);
+  });
+
+  it('lets a user without a name complete and edit only their own profile', async () => {
+    const server = app.getHttpServer();
+    const agent = request.agent(server);
+    await verifiedLogin(agent, 'profile@example.com');
+    await prisma.client.user.updateMany({ data: { fullName: null } });
+    const before = await agent.get('/api/v1/auth/me').expect(200);
+    expect(before.body.data.fullName).toBeNull();
+
+    await request(server)
+      .patch('/api/v1/auth/me')
+      .set('Origin', ORIGIN)
+      .send({ fullName: 'Someone Else' })
+      .expect((response) => {
+        expect([401, 403]).toContain(response.status);
+      });
+    const noCsrf = await agent
+      .patch('/api/v1/auth/me')
+      .set('Origin', ORIGIN)
+      .send({ fullName: 'Ada Lovelace' })
+      .expect(403);
+    expect(noCsrf.body.error.code).toBe('CSRF_INVALID');
+
+    const csrf = await csrfOf(agent);
+    await agent
+      .patch('/api/v1/auth/me')
+      .set('Origin', ORIGIN)
+      .set('x-csrf-token', csrf)
+      .send({ fullName: 'Ada\nLovelace' })
+      .expect(400);
+    await agent
+      .patch('/api/v1/auth/me')
+      .set('Origin', ORIGIN)
+      .set('x-csrf-token', csrf)
+      .send({ fullName: 'Ada', email: 'other@example.com' })
+      .expect(400);
+    const updated = await agent
+      .patch('/api/v1/auth/me')
+      .set('Origin', ORIGIN)
+      .set('x-csrf-token', csrf)
+      .send({ fullName: '  Ada   Lovelace ' })
+      .expect(200);
+    expect(updated.body.data.fullName).toBe('Ada Lovelace');
+    expect((await agent.get('/api/v1/auth/me').expect(200)).body.data.fullName).toBe(
+      'Ada Lovelace',
+    );
+    const user = await prisma.client.user.findFirstOrThrow();
+    expect(user.email).toBe('profile@example.com');
   });
 
   it('verifies email once and rejects an expired or reused token', async () => {
@@ -137,16 +235,16 @@ describe('Authentication', () => {
     const token = tokenFrom('password-reset');
     await post(server, '/api/v1/auth/reset-password', {
       token,
-      password: 'a-new-password-456',
+      password: 'A-new-password-456!',
     }).expect(200);
     await agent.get('/api/v1/auth/me').expect(401);
     await post(server, '/api/v1/auth/reset-password', {
       token,
-      password: 'another-password-456',
+      password: 'Another-password-456!',
     }).expect(400);
     const user = await prisma.client.user.findFirstOrThrow();
     expect(user.authVersion).toBe(1);
-    expect(user.passwordHash).not.toContain('a-new-password-456');
+    expect(user.passwordHash).not.toContain('A-new-password-456!');
   });
 
   it('sets host-only cookies and rejects cross-site auth requests', async () => {
@@ -363,12 +461,16 @@ describe('Authentication', () => {
       .set('x-csrf-token', csrf)
       .send({ userId: memberId, role: 'EDITOR' })
       .expect(200);
+    await member.get('/api/v1/auth/me').expect(401);
+    await login(member, 'writer@example.com');
+    const enrolled = await enroll(member);
     const editor = await member.get('/api/v1/auth/me').expect(200);
     expect(editor.body.data.roles).toEqual(
       expect.arrayContaining(['MEMBER', 'AUTHOR', 'EDITOR']),
     );
     expect(editor.body.data.permissions).toContain('article.publish');
 
+    csrf = await csrfOf(owner);
     await owner
       .post('/api/v1/auth/roles/revoke')
       .set('Origin', ORIGIN)
@@ -395,8 +497,16 @@ describe('Authentication', () => {
       .send({ userId: memberId, role: 'OWNER' })
       .expect(200);
     const second = request.agent(server);
-    await login(second, 'writer@example.com');
-    await enroll(second);
+    const challenge = await login(second, 'writer@example.com');
+    expect(challenge.body.data.status).toBe('mfa_required');
+    await second
+      .post('/api/v1/auth/mfa/verify')
+      .set('Origin', ORIGIN)
+      .send({
+        challengeId: challenge.body.data.challengeId,
+        code: enrolled.totp.generate({ timestamp: Date.now() + 30_000 }),
+      })
+      .expect(200);
     const secondCsrf = await csrfOf(second);
     await second
       .post('/api/v1/auth/roles/grant')
@@ -482,12 +592,12 @@ describe('Authentication', () => {
     }).expect(202);
     await post(server, '/api/v1/auth/reset-password', {
       token: tokenFrom('password-reset'),
-      password: 'staff-password-789',
+      password: 'Staff-password-789!',
     }).expect(200);
     expect(await prisma.client.mfaCredential.count()).toBe(1);
     const afterReset = await post(server, '/api/v1/auth/login', {
       email: 'staff@example.com',
-      password: 'staff-password-789',
+      password: 'Staff-password-789!',
     }).expect(200);
     expect(afterReset.body.data.status).toBe('mfa_required');
   });
@@ -516,6 +626,40 @@ describe('Authentication', () => {
       });
   });
 
+  it('reissues the same CSRF token across tabs until rotated', async () => {
+    const agent = request.agent(app.getHttpServer());
+    await verifiedLogin(agent, 'csrf-stable@example.com');
+    const first = await csrfOf(agent);
+    const second = await csrfOf(agent);
+    expect(second).toBe(first);
+    await agent
+      .post('/api/v1/auth/logout')
+      .set('Origin', ORIGIN)
+      .set('x-csrf-token', first)
+      .send({})
+      .expect(200);
+  });
+
+  it('revokes sessions when a member is elevated to staff', async () => {
+    const server = app.getHttpServer();
+    const owner = request.agent(server);
+    const member = request.agent(server);
+    await verifiedLogin(owner, 'elevate-owner@example.com');
+    await verifiedLogin(member, 'elevate-member@example.com');
+    await grantOwner(owner, 'elevate-owner@example.com');
+    const memberId = (await member.get('/api/v1/auth/me')).body.data.id;
+    await owner
+      .post('/api/v1/auth/roles/grant')
+      .set('Origin', ORIGIN)
+      .set('x-csrf-token', await csrfOf(owner))
+      .send({ userId: memberId, role: 'SUPPORT' })
+      .expect(200);
+    await member.get('/api/v1/auth/me').expect(401);
+    const notice = mailer.captured.find((item) => item.template === 'role-changed');
+    expect(notice?.to).toBe('elevate-member@example.com');
+    expect(notice?.subject).toContain('Support');
+  });
+
   function tokenFrom(template: string): string {
     const message = [...mailer.captured]
       .reverse()
@@ -529,6 +673,7 @@ describe('Authentication', () => {
 
   async function register(server: ReturnType<NestExpressApplication['getHttpServer']>, email: string) {
     await post(server, '/api/v1/auth/register', {
+      fullName: 'Test User',
       email,
       password: PASSWORD,
     }).expect(202);

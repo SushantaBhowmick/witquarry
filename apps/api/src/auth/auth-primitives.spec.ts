@@ -114,6 +114,7 @@ describe('auth primitives', () => {
     ).resolves.toEqual({
       sub: 'google-subject',
       email: 'person@example.com',
+      name: null,
     });
 
     expect(() =>

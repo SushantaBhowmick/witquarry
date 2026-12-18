@@ -125,7 +125,10 @@ export class MfaService {
         tx,
       );
     });
-    await this.mailer.sendMfaEnrolled(input.auth.email);
+    await this.mailer.send(input.auth, {
+      kind: 'mfa-enrolled',
+      link: this.mailer.url(input.auth.locale, '/me/settings'),
+    });
     return { recoveryCodes };
   }
 

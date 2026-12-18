@@ -6,6 +6,7 @@ import { authError } from './http.js';
 export type GoogleProfile = {
   sub: string;
   email: string;
+  name: string | null;
 };
 
 @Injectable()

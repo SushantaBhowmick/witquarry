@@ -1,6 +1,11 @@
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import type { AppEnv, LogLevel, NodeEnvironment } from './env.js';
+import type {
+  AppEnv,
+  LogLevel,
+  MailTransportMode,
+  NodeEnvironment,
+} from './env.js';
 
 export type SessionCookieOptions = {
   httpOnly: true;
@@ -85,12 +90,28 @@ export class AppConfigService {
     return this.config.get('googleRedirectUri', { infer: true });
   }
 
+  get mailTransport(): MailTransportMode {
+    return this.config.get('mailTransport', { infer: true });
+  }
+
   get smtpHost(): string | null {
     return this.config.get('smtpHost', { infer: true });
   }
 
   get smtpPort(): number {
     return this.config.get('smtpPort', { infer: true });
+  }
+
+  get smtpSecure(): boolean {
+    return this.config.get('smtpSecure', { infer: true });
+  }
+
+  get smtpRequireTls(): boolean {
+    return this.config.get('smtpRequireTls', { infer: true });
+  }
+
+  get mailDevAllowedRecipients(): string[] {
+    return this.config.get('mailDevAllowedRecipients', { infer: true });
   }
 
   get smtpUser(): string | null {

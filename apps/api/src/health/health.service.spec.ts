@@ -12,7 +12,7 @@ describe('HealthService', () => {
 
   it('reports readiness when the database answers', async () => {
     const service = new HealthService(
-      prisma(vi.fn().mockResolvedValue([{ result: 1 }])),
+      prisma(vi.fn().mockResolvedValue([{ result: 1 }]), 9),
       logger(),
     );
     await expect(service.isReady()).resolves.toBe(true);
@@ -37,10 +37,16 @@ describe('HealthService', () => {
   });
 });
 
-function prisma(query: ReturnType<typeof vi.fn>): PrismaService {
+function prisma(
+  query: ReturnType<typeof vi.fn>,
+  roleCount = 0,
+): PrismaService {
   return {
     client: {
       $queryRaw: query,
+      role: {
+        count: vi.fn().mockResolvedValue(roleCount),
+      },
     },
   } as unknown as PrismaService;
 }

@@ -2,8 +2,10 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { NextConfig } from "next";
+import createNextIntlPlugin from "next-intl/plugin";
 
 const DEFAULT_API_ORIGIN = "http://127.0.0.1:4000";
+const withNextIntl = createNextIntlPlugin("./src/i18n/request.ts");
 
 function readConfiguredApiOrigin(): string {
   return (
@@ -66,6 +68,20 @@ const nextConfig: NextConfig = {
       },
     ];
   },
+  async redirects() {
+    return [
+      {
+        source: "/verify-email",
+        destination: "/en/verify-email",
+        permanent: false,
+      },
+      {
+        source: "/reset-password",
+        destination: "/en/reset-password",
+        permanent: false,
+      },
+    ];
+  },
   cacheComponents: true,
   partialPrefetching: true,
   turbopack: {
@@ -78,4 +94,4 @@ const nextConfig: NextConfig = {
   },
 };
 
-export default nextConfig;
+export default withNextIntl(nextConfig);

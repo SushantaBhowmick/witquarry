@@ -8,6 +8,7 @@ import { AuditService } from './audit.service.js';
 import type { AuthState } from './auth-state.js';
 import { hasRecentReauth, loadAccessProfile } from './catalog.js';
 import { decryptString, encryptString, normalizeEmail, randomToken, sha256 } from './crypto.js';
+import { normalizeFullName } from './full-name.js';
 import { authError } from './http.js';
 import { GoogleIdentityService } from './google-identity.service.js';
 import { MfaService } from './mfa.service.js';
@@ -199,7 +200,13 @@ export class GoogleService {
       return this.success('linked');
     }
 
-    return this.signIn(profile.sub, email, emailNormalized, input);
+    return this.signIn(
+      profile.sub,
+      email,
+      emailNormalized,
+      normalizeFullName(profile.name),
+      input,
+    );
   }
 
   private async link(
@@ -242,6 +249,7 @@ export class GoogleService {
     subject: string,
     email: string,
     emailNormalized: string,
+    fullName: string | null,
     input: {
       response: Response;
       userAgent: string | undefined;
@@ -278,6 +286,7 @@ export class GoogleService {
       data: {
         email,
         emailNormalized,
+        fullName,
         status: 'ACTIVE',
         emailVerifiedAt: new Date(),
         locale: 'en',

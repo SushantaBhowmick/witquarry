@@ -6,3 +6,5 @@ allowBuilds:
   prisma: true
   '@scarf/scarf': false
   argon2: true
+  '@swc/core': true
+  '@parcel/watcher': true

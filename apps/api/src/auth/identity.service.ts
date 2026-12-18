@@ -6,6 +6,7 @@ import { AuditService } from './audit.service.js';
 import type { AuthState } from './auth-state.js';
 import { clearAuthCookies } from './cookies.js';
 import { normalizeEmail, randomToken, sha256 } from './crypto.js';
+import { normalizeFullName } from './full-name.js';
 import { authError } from './http.js';
 import { MailerService } from './mailer.service.js';
 import { MfaService } from './mfa.service.js';
@@ -14,6 +15,13 @@ import { RateLimitService } from './rate-limit.service.js';
 
 const VERIFY_TTL_MS = 24 * 60 * 60 * 1000;
 const RESET_TTL_MS = 60 * 60 * 1000;
+
+type MailUser = {
+  id: string;
+  email: string;
+  fullName: string | null;
+  locale: string;
+};
 
 @Injectable()
 export class IdentityService {
@@ -28,6 +36,7 @@ export class IdentityService {
   ) {}
 
   async register(input: {
+    fullName: string;
     email: string;
     password: string;
     locale?: string;
@@ -35,6 +44,10 @@ export class IdentityService {
     ip: string;
   }): Promise<{ status: 'accepted' }> {
     this.limit('register', input.ip);
+    const fullName = normalizeFullName(input.fullName);
+    if (!fullName) {
+      throw authError(400, 'VALIDATION_ERROR', 'Request validation failed');
+    }
     const emailNormalized = normalizeEmail(input.email);
     const passwordHash = await this.passwords.hash(input.password);
     const existing = await this.prisma.client.user.findUnique({
@@ -43,9 +56,12 @@ export class IdentityService {
 
     if (existing) {
       if (existing.status === 'PENDING' && !existing.emailVerifiedAt) {
-        await this.issueVerification(existing.id, existing.email);
+        await this.issueVerification(existing, true);
       } else {
-        await this.mailer.sendAlreadyRegistered(existing.email);
+        await this.mailer.send(existing, {
+          kind: 'registration-notice',
+          link: this.mailer.url(existing.locale, '/login'),
+        });
       }
       await this.audit.record({
         action: 'auth.register.duplicate',
@@ -67,6 +83,7 @@ export class IdentityService {
     try {
       const user = await this.prisma.client.user.create({
         data: {
+          fullName,
           email: input.email.trim(),
           emailNormalized,
           passwordHash,
@@ -75,7 +92,7 @@ export class IdentityService {
           roleGrants: { create: { roleId: member.id } },
         },
       });
-      await this.issueVerification(user.id, user.email);
+      await this.issueVerification(user, false);
       await this.audit.record({
         action: 'auth.register',
         targetType: 'user',
@@ -112,13 +129,19 @@ export class IdentityService {
       throw authError(400, 'TOKEN_INVALID', 'This link is invalid or expired');
     }
 
-    await this.prisma.client.user.update({
-      where: { id: user.id },
-      data: {
-        emailVerifiedAt: user.emailVerifiedAt ?? new Date(),
-        status: user.status === 'PENDING' ? 'ACTIVE' : user.status,
-      },
+    const nextStatus = user.status === 'PENDING' ? 'ACTIVE' : user.status;
+    // The conditional update decides "first verification" atomically, so a
+    // repeated or concurrent verification can never send a second welcome.
+    const first = await this.prisma.client.user.updateMany({
+      where: { id: user.id, emailVerifiedAt: null },
+      data: { emailVerifiedAt: new Date(), status: nextStatus },
     });
+    if (first.count === 0 && user.status !== nextStatus) {
+      await this.prisma.client.user.update({
+        where: { id: user.id },
+        data: { status: nextStatus },
+      });
+    }
     await this.audit.record({
       action: 'auth.email.verified',
       targetType: 'user',
@@ -126,6 +149,12 @@ export class IdentityService {
       targetId: user.id,
       requestId,
     });
+    if (first.count === 1) {
+      await this.mailer.send(user, {
+        kind: 'welcome',
+        link: this.mailer.url(user.locale, '/me'),
+      });
+    }
     return { status: 'verified' };
   }
 
@@ -139,7 +168,7 @@ export class IdentityService {
       where: { emailNormalized: normalizeEmail(email) },
     });
     if (user && user.status === 'PENDING' && !user.emailVerifiedAt) {
-      await this.issueVerification(user.id, user.email);
+      await this.issueVerification(user, true);
       await this.audit.record({
         action: 'auth.email.resent',
         targetType: 'user',
@@ -167,7 +196,7 @@ export class IdentityService {
       user.status !== 'SUSPENDED' &&
       user.status !== 'DELETED'
     ) {
-      await this.issueReset(user.id, user.email);
+      await this.issueReset(user);
       await this.audit.record({
         action: 'auth.password.reset_requested',
         targetType: 'user',
@@ -233,7 +262,11 @@ export class IdentityService {
       throw authError(400, 'TOKEN_INVALID', 'This link is invalid or expired');
     }
 
-    await this.mailer.sendPasswordChanged(user.email);
+    await this.mailer.send(user, {
+      kind: 'password-changed',
+      reason: 'reset',
+      link: this.mailer.url(user.locale, '/forgot-password'),
+    });
     return { status: 'reset' };
   }
 
@@ -300,7 +333,11 @@ export class IdentityService {
         tx,
       );
     });
-    await this.mailer.sendPasswordChanged(user.email);
+    await this.mailer.send(user, {
+      kind: 'password-changed',
+      reason: 'changed',
+      link: this.mailer.url(user.locale, '/forgot-password'),
+    });
     clearAuthCookies(input.response, this.config.cookie.secure);
     return { status: 'changed' };
   }
@@ -309,44 +346,79 @@ export class IdentityService {
     return toPublicUser(auth);
   }
 
-  private async issueVerification(userId: string, email: string): Promise<void> {
+  async updateProfile(input: {
+    auth: AuthState;
+    fullName: string;
+    requestId?: string | null;
+  }): Promise<PublicUser> {
+    const fullName = normalizeFullName(input.fullName);
+    if (!fullName) {
+      throw authError(400, 'VALIDATION_ERROR', 'Request validation failed');
+    }
+
+    await this.prisma.client.$transaction(async (tx) => {
+      await tx.user.update({
+        where: { id: input.auth.userId },
+        data: { fullName },
+      });
+      await this.audit.record(
+        {
+          action: 'auth.profile.updated',
+          targetType: 'user',
+          actorId: input.auth.userId,
+          targetId: input.auth.userId,
+          requestId: input.requestId,
+          metadata: { field: 'fullName' },
+        },
+        tx,
+      );
+    });
+    return toPublicUser({ ...input.auth, fullName });
+  }
+
+  private async issueVerification(user: MailUser, resend: boolean): Promise<void> {
     const token = randomToken(32);
     const now = new Date();
     await this.prisma.client.$transaction([
       this.prisma.client.emailVerificationToken.updateMany({
-        where: { userId, consumedAt: null },
+        where: { userId: user.id, consumedAt: null },
         data: { consumedAt: now },
       }),
       this.prisma.client.emailVerificationToken.create({
         data: {
-          userId,
+          userId: user.id,
           tokenHash: sha256(token),
           expiresAt: new Date(now.getTime() + VERIFY_TTL_MS),
         },
       }),
     ]);
-    const link = `${this.config.emailLinkOrigin}/verify-email?token=${encodeURIComponent(token)}`;
-    await this.mailer.sendVerification(email, link);
+    await this.mailer.send(user, {
+      kind: 'email-verification',
+      resend,
+      link: this.mailer.url(user.locale, '/verify-email', { token }),
+    });
   }
 
-  private async issueReset(userId: string, email: string): Promise<void> {
+  private async issueReset(user: MailUser): Promise<void> {
     const token = randomToken(32);
     const now = new Date();
     await this.prisma.client.$transaction([
       this.prisma.client.passwordResetToken.updateMany({
-        where: { userId, consumedAt: null },
+        where: { userId: user.id, consumedAt: null },
         data: { consumedAt: now },
       }),
       this.prisma.client.passwordResetToken.create({
         data: {
-          userId,
+          userId: user.id,
           tokenHash: sha256(token),
           expiresAt: new Date(now.getTime() + RESET_TTL_MS),
         },
       }),
     ]);
-    const link = `${this.config.emailLinkOrigin}/reset-password?token=${encodeURIComponent(token)}`;
-    await this.mailer.sendPasswordReset(email, link);
+    await this.mailer.send(user, {
+      kind: 'password-reset',
+      link: this.mailer.url(user.locale, '/reset-password', { token }),
+    });
   }
 
   private async consumeVerification(token: string): Promise<{ userId: string } | null> {
@@ -411,6 +483,7 @@ export class IdentityService {
 export type PublicUser = {
   id: string;
   email: string;
+  fullName: string | null;
   status: string;
   locale: string;
   emailVerifiedAt: string | null;
@@ -424,6 +497,7 @@ export function toPublicUser(auth: AuthState): PublicUser {
   return {
     id: auth.userId,
     email: auth.email,
+    fullName: auth.fullName,
     status: auth.status,
     locale: auth.locale,
     emailVerifiedAt: auth.emailVerifiedAt?.toISOString() ?? null,

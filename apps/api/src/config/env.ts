@@ -4,9 +4,11 @@ import { fileURLToPath } from 'node:url';
 
 export const NODE_ENVIRONMENTS = ['development', 'test', 'production'] as const;
 export const LOG_LEVELS = ['debug', 'info', 'warn', 'error'] as const;
+export const MAIL_TRANSPORTS = ['capture', 'smtp'] as const;
 
 export type NodeEnvironment = (typeof NODE_ENVIRONMENTS)[number];
 export type LogLevel = (typeof LOG_LEVELS)[number];
+export type MailTransportMode = (typeof MAIL_TRANSPORTS)[number];
 
 export type AppEnv = {
   nodeEnv: NodeEnvironment;
@@ -27,11 +29,15 @@ export type AppEnv = {
   googleClientId: string | null;
   googleClientSecret: string | null;
   googleRedirectUri: string | null;
+  mailTransport: MailTransportMode;
   smtpHost: string | null;
   smtpPort: number;
+  smtpSecure: boolean;
+  smtpRequireTls: boolean;
   smtpUser: string | null;
   smtpPassword: string | null;
   smtpFrom: string | null;
+  mailDevAllowedRecipients: string[];
   emailLinkOrigin: string;
   authLoginLimit: number;
   authLoginWindowSeconds: number;
@@ -128,7 +134,7 @@ export function validateEnv(source: Record<string, unknown>): AppEnv {
     errors,
   );
   const google = readGoogle(source, googleAuthEnabled, nodeEnv, errors);
-  const smtp = readSmtp(source, nodeEnv, errors);
+  const mail = readMail(source, nodeEnv, errors);
   const emailLinkOrigin = readOptionalOrigin(
     source.EMAIL_LINK_ORIGIN,
     'EMAIL_LINK_ORIGIN',
@@ -232,11 +238,15 @@ export function validateEnv(source: Record<string, unknown>): AppEnv {
     googleClientId: google.clientId,
     googleClientSecret: google.clientSecret,
     googleRedirectUri: google.redirectUri,
-    smtpHost: smtp.host,
-    smtpPort: smtp.port,
-    smtpUser: smtp.user,
-    smtpPassword: smtp.password,
-    smtpFrom: smtp.from,
+    mailTransport: mail.transport,
+    smtpHost: mail.host,
+    smtpPort: mail.port,
+    smtpSecure: mail.secure,
+    smtpRequireTls: mail.requireTls,
+    smtpUser: mail.user,
+    smtpPassword: mail.password,
+    smtpFrom: mail.from,
+    mailDevAllowedRecipients: mail.allowedRecipients,
     emailLinkOrigin,
     authLoginLimit,
     authLoginWindowSeconds,
@@ -476,31 +486,156 @@ function readGoogle(
   return { clientId, clientSecret, redirectUri };
 }
 
-function readSmtp(
+function readMail(
   source: Record<string, unknown>,
   nodeEnv: NodeEnvironment,
   errors: string[],
 ): {
+  transport: MailTransportMode;
   host: string | null;
   port: number;
+  secure: boolean;
+  requireTls: boolean;
   user: string | null;
   password: string | null;
   from: string | null;
+  allowedRecipients: string[];
 } {
+  const transport = readMailTransport(source.MAIL_TRANSPORT, nodeEnv, errors);
   const port = readBoundedInt(source.SMTP_PORT, 'SMTP_PORT', 587, 1, 65535, errors);
   const host = readOptionalText(source.SMTP_HOST);
   const user = readOptionalText(source.SMTP_USER);
   const password = readOptionalText(source.SMTP_PASSWORD);
   const from = readOptionalText(source.SMTP_FROM);
 
-  if (nodeEnv === 'production' && (!host || !from)) {
-    errors.push('SMTP_HOST and SMTP_FROM are required in production');
-  }
+  console.log('transport', transport);
+  console.log('port', port);
+  console.log('host', host);
+  console.log('user', user);
+  console.log('password', password);
+  console.log('from', from);
+  
+  const secure = readFlagOr(source.SMTP_SECURE, 'SMTP_SECURE', port === 465, errors);
+  const requireTls = readFlagOr(
+    source.SMTP_REQUIRE_TLS,
+    'SMTP_REQUIRE_TLS',
+    true,
+    errors,
+  );
+  const allowedRecipients = readRecipientAllowlist(
+    source.MAIL_DEV_ALLOWED_RECIPIENTS,
+    errors,
+  );
+
   if (user && !password) {
     errors.push('SMTP_PASSWORD is required when SMTP_USER is set');
   }
 
-  return { host, port, user, password, from };
+  if (transport === 'smtp') {
+    if (!host) {
+      errors.push('SMTP_HOST is required when MAIL_TRANSPORT=smtp');
+    }
+    if (!from) {
+      errors.push('SMTP_FROM is required when MAIL_TRANSPORT=smtp');
+    } else if (!isMailbox(from)) {
+      errors.push('SMTP_FROM must be an address or "Name <address>"');
+    }
+    if (port === 465 && !secure) {
+      errors.push('SMTP_PORT 465 requires SMTP_SECURE=true');
+    }
+    if (!secure && !requireTls) {
+      errors.push('SMTP_REQUIRE_TLS must be true unless SMTP_SECURE=true');
+    }
+    if (nodeEnv === 'development' && allowedRecipients.length === 0) {
+      errors.push(
+        'MAIL_DEV_ALLOWED_RECIPIENTS is required when MAIL_TRANSPORT=smtp in development',
+      );
+    }
+  }
+
+  return {
+    transport,
+    host,
+    port,
+    secure,
+    requireTls,
+    user,
+    password,
+    from,
+    allowedRecipients,
+  };
+}
+
+function readMailTransport(
+  value: unknown,
+  nodeEnv: NodeEnvironment,
+  errors: string[],
+): MailTransportMode {
+  // Automated tests never reach a real mail server, whatever .env says.
+  if (nodeEnv === 'test') {
+    return 'capture';
+  }
+
+  const fallback: MailTransportMode = nodeEnv === 'production' ? 'smtp' : 'capture';
+  if (value === undefined || value === '') {
+    return fallback;
+  }
+
+  if (!isMailTransport(value)) {
+    errors.push('MAIL_TRANSPORT must be capture or smtp');
+    return fallback;
+  }
+  if (nodeEnv === 'production' && value !== 'smtp') {
+    errors.push('MAIL_TRANSPORT must be smtp in production');
+  }
+
+  return value;
+}
+
+function readFlagOr(
+  value: unknown,
+  name: string,
+  fallback: boolean,
+  errors: string[],
+): boolean {
+  if (value === undefined || value === '') {
+    return fallback;
+  }
+
+  return readFlag(value, name, errors);
+}
+
+function readRecipientAllowlist(value: unknown, errors: string[]): string[] {
+  if (typeof value !== 'string' || value.trim() === '') {
+    return [];
+  }
+
+  const entries = value
+    .split(',')
+    .map((entry) => entry.trim().toLowerCase())
+    .filter((entry) => entry.length > 0);
+  const valid = entries.every((entry) =>
+    /^(?:[^\s@,]+@|@)[^\s@,]+\.[^\s@,]+$/.test(entry),
+  );
+  if (!valid) {
+    errors.push(
+      'MAIL_DEV_ALLOWED_RECIPIENTS must list email addresses or @domain entries',
+    );
+    return [];
+  }
+
+  return entries;
+}
+
+function isMailbox(value: string): boolean {
+  return /^(?:[^<>]*<\s*[^\s@<>]+@[^\s@<>]+\s*>|[^\s@<>]+@[^\s@<>]+)$/.test(value);
+}
+
+function isMailTransport(value: unknown): value is MailTransportMode {
+  return (
+    typeof value === 'string' &&
+    MAIL_TRANSPORTS.some((transport) => transport === value)
+  );
 }
 
 function readRequiredText(

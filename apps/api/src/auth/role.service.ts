@@ -5,16 +5,28 @@ import { AuditService } from './audit.service.js';
 import type { AuthState } from './auth-state.js';
 import {
   assertUnscoped,
+  isPrivileged,
   isRoleKey,
+  loadAccessProfile,
   permissionsCover,
 } from './catalog.js';
+import { CatalogService } from './catalog.service.js';
 import { authError } from './http.js';
+import { MailerService } from './mailer.service.js';
+
+type NotifiedUser = {
+  email: string;
+  fullName: string | null;
+  locale: string;
+};
 
 @Injectable()
 export class RoleService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
+    private readonly catalog: CatalogService,
+    private readonly mailer: MailerService,
   ) {}
 
   async grant(
@@ -24,6 +36,7 @@ export class RoleService {
     requestId?: string | null,
   ): Promise<{ status: 'granted' }> {
     assertUnscoped();
+    await this.catalog.ensureReady();
     await this.change(actor, userId, roleKey, requestId, 'grant');
     return { status: 'granted' };
   }
@@ -35,6 +48,7 @@ export class RoleService {
     requestId?: string | null,
   ): Promise<{ status: 'revoked' }> {
     assertUnscoped();
+    await this.catalog.ensureReady();
     await this.change(actor, userId, roleKey, requestId, 'revoke');
     return { status: 'revoked' };
   }
@@ -49,7 +63,7 @@ export class RoleService {
       throw authError(403, 'SELF_ROLE_CHANGE', 'You cannot change your own account');
     }
 
-    await this.prisma.client.$transaction(async (tx) => {
+    const target = await this.prisma.client.$transaction(async (tx) => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(18420011::bigint)`;
       const user = await tx.user.findUnique({ where: { id: userId } });
       if (!user) {
@@ -90,8 +104,15 @@ export class RoleService {
         },
         tx,
       );
+      return user;
     });
 
+    await this.mailer.send(
+      target,
+      suspended
+        ? { kind: 'account-suspended' }
+        : { kind: 'account-restored', link: this.mailer.url(target.locale, '/login') },
+    );
     return { status: 'updated' };
   }
 
@@ -106,7 +127,7 @@ export class RoleService {
       throw authError(400, 'VALIDATION_ERROR', 'Request validation failed');
     }
 
-    await this.prisma.client.$transaction(async (tx) => {
+    const outcome = await this.prisma.client.$transaction(async (tx) => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(18420011::bigint)`;
       const role = await tx.role.findUnique({
         where: { key: roleKey },
@@ -145,9 +166,24 @@ export class RoleService {
       });
 
       if (action === 'grant') {
+        const before = await loadAccessProfile(tx, userId);
         if (!existing) {
           await tx.userRole.create({
             data: { userId, roleId: role.id, grantorId: actor.userId },
+          });
+        }
+        // Staff elevation must not inherit a member session. Force re-login
+        // so MFA enrollment or verification runs before privileged access.
+        const after = await loadAccessProfile(tx, userId);
+        if (!before.privileged && after.privileged) {
+          const now = new Date();
+          await tx.session.updateMany({
+            where: { userId, revokedAt: null },
+            data: { revokedAt: now },
+          });
+          await tx.refreshToken.updateMany({
+            where: { session: { userId }, revokedAt: null },
+            data: { revokedAt: now },
           });
         }
       } else if (!existing) {
@@ -170,7 +206,19 @@ export class RoleService {
         },
         tx,
       );
+      const target: NotifiedUser = user;
+      return { target, changed: action === 'revoke' || !existing };
     });
+
+    if (outcome.changed && isPrivileged([roleKey])) {
+      const { target } = outcome;
+      await this.mailer.send(target, {
+        kind: 'role-changed',
+        role: roleKey,
+        change: action === 'grant' ? 'granted' : 'revoked',
+        link: this.mailer.url(target.locale, '/login'),
+      });
+    }
   }
 
   private async isLastOwner(

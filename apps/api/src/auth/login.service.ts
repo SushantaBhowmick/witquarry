@@ -132,6 +132,7 @@ export class LoginService {
       sessionId: issued.sessionId,
       authVersion: user.authVersion,
       email: user.email,
+      fullName: user.fullName,
       status: user.status,
       locale: user.locale,
       emailVerifiedAt: user.emailVerifiedAt,
@@ -181,13 +182,15 @@ export class LoginService {
 
   async csrf(request: AuthRequest): Promise<{ csrfToken: string }> {
     if (request.auth) {
-      return { csrfToken: await this.sessions.replaceCsrf(request.auth.sessionId) };
+      return {
+        csrfToken: await this.sessions.readOrReplaceCsrf(request.auth.sessionId),
+      };
     }
 
     const live = await this.sessions.requireLiveRefresh(
       readCookie(request, REFRESH_COOKIE),
     );
-    return { csrfToken: await this.sessions.replaceCsrf(live.sessionId) };
+    return { csrfToken: await this.sessions.readOrReplaceCsrf(live.sessionId) };
   }
 
   async listSessions(auth: AuthState): Promise<{

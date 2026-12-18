@@ -1,0 +1,179 @@
+'use client';
+
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+  type ReactNode,
+} from 'react';
+import {
+  apiRequest,
+  clearClientAuthState,
+  ensureCsrf,
+  subscribeAuthEvents,
+} from '../api/client';
+import type { LoginResult, PublicUser, SessionRow } from '../api/types';
+import { isApiError } from '../api/errors';
+import type { AuthState, AuthStatus } from './types';
+
+type AuthContextValue = AuthState & {
+  refresh: () => Promise<void>;
+  login: (email: string, password: string) => Promise<LoginResult>;
+  logout: () => Promise<void>;
+  logoutAll: () => Promise<void>;
+  setChallenge: (challengeId: string) => void;
+  clearChallenge: () => void;
+  listSessions: () => Promise<{ sessions: SessionRow[] }>;
+  revokeSession: (id: string) => Promise<void>;
+};
+
+const AuthContext = createContext<AuthContextValue | null>(null);
+
+const initial: AuthState = {
+  status: 'loading',
+  user: null,
+  challengeId: null,
+  errorCode: null,
+};
+
+function statusFromUser(user: PublicUser): AuthStatus {
+  if (user.roles.some((role) => role !== 'MEMBER' && role !== 'AUTHOR')) {
+    if (!user.mfaEnrolled) {
+      return 'mfa_enrollment_required';
+    }
+    if (!user.mfaVerified) {
+      return 'mfa_required';
+    }
+  }
+  return 'authenticated';
+}
+
+export function AuthProvider({ children }: { children: ReactNode }) {
+  const [state, setState] = useState<AuthState>(initial);
+
+  const refresh = useCallback(async () => {
+    try {
+      const user = await apiRequest<PublicUser>('/auth/me');
+      setState({
+        status: statusFromUser(user),
+        user,
+        challengeId: null,
+        errorCode: null,
+      });
+    } catch (error) {
+      if (isApiError(error) && (error.status === 401 || error.code === 'UNAUTHORIZED')) {
+        setState({
+          status: 'anonymous',
+          user: null,
+          challengeId: null,
+          errorCode: null,
+        });
+        return;
+      }
+      setState((current) => ({
+        ...current,
+        status: current.user ? 'expired' : 'anonymous',
+        errorCode: isApiError(error) ? error.code : 'NETWORK',
+      }));
+    }
+  }, []);
+
+  useEffect(() => {
+    void refresh();
+    return subscribeAuthEvents((event) => {
+      if (event.type === 'session-cleared') {
+        setState({
+          status: 'anonymous',
+          user: null,
+          challengeId: null,
+          errorCode: 'REFRESH_REPLAYED',
+        });
+      }
+      if (event.type === 'session-refreshed') {
+        void refresh();
+      }
+    });
+  }, [refresh]);
+
+  const login = useCallback(async (email: string, password: string) => {
+    const result = await apiRequest<LoginResult>('/auth/login', {
+      method: 'POST',
+      body: { email, password },
+      csrf: false,
+      retry: false,
+    });
+    if (result.status === 'mfa_required') {
+      setState({
+        status: 'mfa_required',
+        user: null,
+        challengeId: result.challengeId,
+        errorCode: null,
+      });
+      return result;
+    }
+    setState({
+      status: statusFromUser(result.user),
+      user: result.user,
+      challengeId: null,
+      errorCode: null,
+    });
+    await ensureCsrf().catch(() => undefined);
+    return result;
+  }, []);
+
+  const logout = useCallback(async () => {
+    try {
+      await apiRequest('/auth/logout', { method: 'POST', body: {}, csrf: true });
+    } finally {
+      clearClientAuthState();
+      setState({
+        status: 'anonymous',
+        user: null,
+        challengeId: null,
+        errorCode: null,
+      });
+    }
+  }, []);
+
+  const logoutAll = useCallback(async () => {
+    await apiRequest('/auth/logout-all', { method: 'POST', body: {}, csrf: true });
+    clearClientAuthState();
+    setState({
+      status: 'anonymous',
+      user: null,
+      challengeId: null,
+      errorCode: null,
+    });
+  }, []);
+
+  const value = useMemo<AuthContextValue>(
+    () => ({
+      ...state,
+      refresh,
+      login,
+      logout,
+      logoutAll,
+      setChallenge: (challengeId: string) =>
+        setState((current) => ({ ...current, challengeId, status: 'mfa_required' })),
+      clearChallenge: () =>
+        setState((current) => ({ ...current, challengeId: null })),
+      listSessions: () => apiRequest<{ sessions: SessionRow[] }>('/auth/sessions'),
+      revokeSession: (id: string) =>
+        apiRequest(`/auth/sessions/${id}`, { method: 'DELETE', csrf: true }),
+    }),
+    [state, refresh, login, logout, logoutAll],
+  );
+
+  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
+}
+
+export function useAuth(): AuthContextValue {
+  const value = useContext(AuthContext);
+  if (!value) {
+    throw new Error('useAuth must be used within AuthProvider');
+  }
+  return value;
+}

@@ -20,6 +20,7 @@ export type AuthState = {
   sessionId: string;
   authVersion: number;
   email: string;
+  fullName: string | null;
   status: string;
   locale: string;
   emailVerifiedAt: Date | null;

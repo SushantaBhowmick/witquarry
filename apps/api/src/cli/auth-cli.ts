@@ -1,6 +1,7 @@
 import { createPrismaClient } from '@witquarry/database';
 import { seedAccessCatalog } from '../auth/catalog.js';
 import { normalizeEmail } from '../auth/crypto.js';
+import { createCliMailer } from './cli-mail.js';
 
 const databaseUrl = process.env.DATABASE_URL;
 if (!databaseUrl) {
@@ -100,6 +101,31 @@ async function resetMfa(rawEmail: string | undefined): Promise<void> {
     });
   });
   console.log('MFA was reset. The account must enroll again before privileged access.');
+  await notifyMfaReset(user);
+}
+
+async function notifyMfaReset(user: {
+  email: string;
+  fullName: string | null;
+  locale: string;
+}): Promise<void> {
+  let mailer: ReturnType<typeof createCliMailer> | null = null;
+  try {
+    mailer = createCliMailer();
+    const result = await mailer.send(user, {
+      kind: 'mfa-reset',
+      link: mailer.url(user.locale, '/login'),
+    });
+    console.log(
+      result === 'failed' || result === 'suppressed'
+        ? `The account holder was not notified (${result}).`
+        : `The account holder was notified (${result}).`,
+    );
+  } catch {
+    console.log('The account holder was not notified: mail is not configured.');
+  } finally {
+    mailer?.delivery.close();
+  }
 }
 
 function requiredEmail(value: string | undefined): string {

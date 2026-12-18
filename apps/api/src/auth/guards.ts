@@ -13,6 +13,7 @@ import {
 import { SENSITIVE_PERMISSIONS, hasRecentReauth } from './catalog.js';
 import { ACCESS_COOKIE, readCookie, REFRESH_COOKIE } from './cookies.js';
 import { authError, unauthorized } from './http.js';
+import { CatalogService } from './catalog.service.js';
 import { SessionService } from './session.service.js';
 
 @Injectable()
@@ -86,9 +87,12 @@ export class AccessTokenGuard implements CanActivate {
 
 @Injectable()
 export class PermissionGuard implements CanActivate {
-  constructor(private readonly reflector: Reflector) {}
+  constructor(
+    private readonly reflector: Reflector,
+    private readonly catalog: CatalogService,
+  ) {}
 
-  canActivate(context: ExecutionContext): boolean {
+  async canActivate(context: ExecutionContext): Promise<boolean> {
     const required =
       this.reflector.getAllAndOverride<string[]>(REQUIRED_PERMISSIONS, [
         context.getHandler(),
@@ -97,6 +101,8 @@ export class PermissionGuard implements CanActivate {
     if (required.length === 0) {
       return true;
     }
+
+    await this.catalog.ensureReady();
 
     const request = context.switchToHttp().getRequest<AuthRequest>();
     if (!request.auth) {

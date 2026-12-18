@@ -4,6 +4,7 @@ import { sha256 } from './crypto.js';
 export type GoogleIdentityClaims = {
   sub: string;
   email: string;
+  name: string | null;
 };
 
 export async function verifyGoogleIdToken(input: {
@@ -41,5 +42,9 @@ export function readGoogleClaims(
     throw new Error('Google email is missing');
   }
 
-  return { sub: payload.sub, email: payload.email };
+  return {
+    sub: payload.sub,
+    email: payload.email,
+    name: typeof payload.name === 'string' ? payload.name : null,
+  };
 }

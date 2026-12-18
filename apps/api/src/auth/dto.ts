@@ -10,21 +10,39 @@ import {
   MinLength,
 } from 'class-validator';
 import { ROLE_KEYS } from './catalog.js';
+import { IsFullName } from './full-name.js';
+import {
+  PASSWORD_MAX_LENGTH,
+  PASSWORD_MIN_LENGTH,
+  PASSWORD_PATTERN,
+  PASSWORD_PATTERN_MESSAGE,
+} from './password-policy.js';
 
 export class RegisterDto {
+  @IsString()
+  @IsFullName()
+  fullName!: string;
+
   @IsEmail()
   @MaxLength(320)
   email!: string;
 
   @IsString()
-  @MinLength(12)
-  @MaxLength(128)
+  @MinLength(PASSWORD_MIN_LENGTH)
+  @MaxLength(PASSWORD_MAX_LENGTH)
+  @Matches(PASSWORD_PATTERN, { message: PASSWORD_PATTERN_MESSAGE })
   password!: string;
 
   @IsOptional()
   @IsString()
   @Matches(/^[a-z]{2}(-[A-Z]{2})?$/)
   locale?: string;
+}
+
+export class UpdateProfileDto {
+  @IsString()
+  @IsFullName()
+  fullName!: string;
 }
 
 export class LoginDto {
@@ -58,8 +76,9 @@ export class ResetPasswordDto {
   token!: string;
 
   @IsString()
-  @MinLength(12)
-  @MaxLength(128)
+  @MinLength(PASSWORD_MIN_LENGTH)
+  @MaxLength(PASSWORD_MAX_LENGTH)
+  @Matches(PASSWORD_PATTERN, { message: PASSWORD_PATTERN_MESSAGE })
   password!: string;
 }
 
@@ -70,8 +89,9 @@ export class ChangePasswordDto {
   currentPassword!: string;
 
   @IsString()
-  @MinLength(12)
-  @MaxLength(128)
+  @MinLength(PASSWORD_MIN_LENGTH)
+  @MaxLength(PASSWORD_MAX_LENGTH)
+  @Matches(PASSWORD_PATTERN, { message: PASSWORD_PATTERN_MESSAGE })
   password!: string;
 
   @IsOptional()

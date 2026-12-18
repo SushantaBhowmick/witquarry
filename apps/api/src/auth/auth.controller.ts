@@ -6,6 +6,7 @@ import {
   HttpCode,
   Param,
   ParseUUIDPipe,
+  Patch,
   Post,
   Req,
   Res,
@@ -29,6 +30,7 @@ import {
   RegisterDto,
   ResetPasswordDto,
   TokenDto,
+  UpdateProfileDto,
 } from './dto.js';
 import { IdentityService } from './identity.service.js';
 import { LoginService } from './login.service.js';
@@ -50,6 +52,7 @@ export class AuthController {
   @ApiOperation({ summary: 'Register a member account' })
   register(@Body() body: RegisterDto, @Req() request: AuthRequest) {
     return this.identity.register({
+      fullName: body.fullName,
       email: body.email,
       password: body.password,
       locale: body.locale,
@@ -190,6 +193,22 @@ export class AuthController {
   @ApiOperation({ summary: 'Read the current user and effective permissions' })
   me(@CurrentUser() user: AuthState) {
     return this.identity.profile(user);
+  }
+
+  @Patch('me')
+  @MfaEnrollmentRoute()
+  @HttpCode(200)
+  @ApiOperation({ summary: "Update the current user's own full name" })
+  updateMe(
+    @CurrentUser() user: AuthState,
+    @Body() body: UpdateProfileDto,
+    @Req() request: AuthRequest,
+  ) {
+    return this.identity.updateProfile({
+      auth: user,
+      fullName: body.fullName,
+      requestId: request.requestId,
+    });
   }
 
   @Public()

@@ -35,11 +35,15 @@ describe('validateEnv', () => {
       googleClientId: null,
       googleClientSecret: null,
       googleRedirectUri: null,
+      mailTransport: 'capture',
       smtpHost: null,
       smtpPort: 587,
+      smtpSecure: false,
+      smtpRequireTls: true,
       smtpUser: null,
       smtpPassword: null,
       smtpFrom: null,
+      mailDevAllowedRecipients: [],
       emailLinkOrigin: 'http://localhost:3000',
       authLoginLimit: 10,
       authLoginWindowSeconds: 900,
@@ -121,6 +125,69 @@ describe('validateEnv', () => {
         }),
       ),
     ).toThrow(/WEB_ORIGIN is required in production/);
+  });
+
+  it('validates SMTP mode without echoing credentials', () => {
+    const password = 'smtp-secret-value';
+    const smtp = (extra: Record<string, unknown>) =>
+      withSecrets({
+        DATABASE_URL: databaseUrl,
+        MAIL_TRANSPORT: 'smtp',
+        SMTP_HOST: 'smtp.example.com',
+        SMTP_FROM: 'Witquarry <no-reply@witquarry.example>',
+        SMTP_USER: 'sender@witquarry.example',
+        SMTP_PASSWORD: password,
+        MAIL_DEV_ALLOWED_RECIPIENTS: 'founder@witquarry.example, @team.example',
+        ...extra,
+      });
+
+    expect(validateEnv(smtp({}))).toMatchObject({
+      mailTransport: 'smtp',
+      smtpSecure: false,
+      smtpRequireTls: true,
+      mailDevAllowedRecipients: ['founder@witquarry.example', '@team.example'],
+    });
+    expect(validateEnv(smtp({ SMTP_PORT: '465' })).smtpSecure).toBe(true);
+
+    const failures: Array<[Record<string, unknown>, RegExp]> = [
+      [{ SMTP_HOST: '' }, /SMTP_HOST is required when MAIL_TRANSPORT=smtp/],
+      [{ SMTP_FROM: '' }, /SMTP_FROM is required/],
+      [{ SMTP_FROM: 'not an address' }, /SMTP_FROM must be/],
+      [{ SMTP_PORT: '465', SMTP_SECURE: 'false' }, /465 requires SMTP_SECURE=true/],
+      [{ SMTP_REQUIRE_TLS: 'false' }, /SMTP_REQUIRE_TLS must be true/],
+      [{ MAIL_DEV_ALLOWED_RECIPIENTS: '' }, /MAIL_DEV_ALLOWED_RECIPIENTS is required/],
+      [{ MAIL_DEV_ALLOWED_RECIPIENTS: 'nobody' }, /must list email addresses/],
+      [{ MAIL_TRANSPORT: 'sendgrid' }, /MAIL_TRANSPORT must be capture or smtp/],
+    ];
+    for (const [extra, expected] of failures) {
+      try {
+        validateEnv(smtp(extra));
+        throw new Error('expected validation to fail');
+      } catch (error) {
+        const message = error instanceof Error ? error.message : '';
+        expect(message).toMatch(expected);
+        expect(message).not.toContain(password);
+      }
+    }
+  });
+
+  it('forces capture in tests and smtp in production', () => {
+    expect(
+      validateEnv(
+        withSecrets({ NODE_ENV: 'test', DATABASE_URL: databaseUrl, MAIL_TRANSPORT: 'smtp' }),
+      ).mailTransport,
+    ).toBe('capture');
+
+    expect(() =>
+      validateEnv(
+        withSecrets({
+          NODE_ENV: 'production',
+          DATABASE_URL: databaseUrl,
+          WEB_ORIGIN: 'https://witquarry.example',
+          MAIL_TRANSPORT: 'capture',
+        }),
+      ),
+    ).toThrow(/MAIL_TRANSPORT must be smtp in production/);
   });
 
   it('requires Google and SMTP settings only when they apply', () => {

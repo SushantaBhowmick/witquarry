@@ -10,7 +10,7 @@ import { configureApp } from '../src/configure-app.js';
 import { PrismaService } from '../src/database/prisma.service.js';
 
 const ORIGIN = 'http://localhost:3000';
-const PASSWORD = 'correct-horse-battery';
+const PASSWORD = 'Correct-horse1!';
 
 describe('Google sign-in', () => {
   let app: NestExpressApplication;
@@ -91,7 +91,11 @@ describe('Google sign-in', () => {
     await request(server)
       .post('/api/v1/auth/register')
       .set('Origin', ORIGIN)
-      .send({ email: 'staff.google@example.com', password: PASSWORD })
+      .send({
+        fullName: 'Staff Google',
+        email: 'staff.google@example.com',
+        password: PASSWORD,
+      })
       .expect(202);
     const mailer = app.get(MailerService);
     const message = [...mailer.captured]

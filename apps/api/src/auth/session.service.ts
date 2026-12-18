@@ -12,7 +12,14 @@ import {
   writeAuthCookies,
   writeMfaCookie,
 } from './cookies.js';
-import { deviceContext, hashesEqual, randomToken, sha256 } from './crypto.js';
+import {
+  decryptString,
+  deviceContext,
+  encryptString,
+  hashesEqual,
+  randomToken,
+  sha256,
+} from './crypto.js';
 import { authError, unauthorized } from './http.js';
 
 const ACTIVITY_WRITE_INTERVAL_MS = 60_000;
@@ -67,6 +74,7 @@ export class SessionService {
         mfaVerifiedAt: input.mfaVerified ? now : null,
         reauthenticatedAt: input.mfaVerified ? now : null,
         csrfTokenHash: sha256(csrfToken),
+        csrfTokenCipher: encryptString(csrfToken, this.encryptionKey()),
         deviceLabel: device.label,
         userAgent: device.agent,
         refreshTokens: {
@@ -139,6 +147,7 @@ export class SessionService {
       sessionId: session.id,
       authVersion: session.authVersion,
       email: session.user.email,
+      fullName: session.user.fullName,
       status: session.user.status,
       locale: session.user.locale,
       emailVerifiedAt: session.user.emailVerifiedAt,
@@ -151,13 +160,45 @@ export class SessionService {
     };
   }
 
+  /**
+   * Returns the existing session CSRF token when possible so parallel tabs
+   * do not invalidate each other. Rotates only when the cipher is missing
+   * or cannot be decrypted (legacy sessions).
+   */
+  async readOrReplaceCsrf(sessionId: string): Promise<string> {
+    const session = await this.prisma.client.session.findUnique({
+      where: { id: sessionId },
+      select: { csrfTokenCipher: true, revokedAt: true },
+    });
+    if (!session || session.revokedAt) {
+      throw unauthorized();
+    }
+
+    if (session.csrfTokenCipher) {
+      try {
+        return decryptString(session.csrfTokenCipher, this.encryptionKey());
+      } catch {
+        // Fall through and rotate a fresh token.
+      }
+    }
+
+    return this.replaceCsrf(sessionId);
+  }
+
   async replaceCsrf(sessionId: string): Promise<string> {
     const token = randomToken(32);
     await this.prisma.client.session.update({
       where: { id: sessionId },
-      data: { csrfTokenHash: sha256(token) },
+      data: {
+        csrfTokenHash: sha256(token),
+        csrfTokenCipher: encryptString(token, this.encryptionKey()),
+      },
     });
     return token;
+  }
+
+  private encryptionKey(): Buffer {
+    return Buffer.from(this.config.mfaEncryptionKey, 'base64');
   }
 
   async assertCsrf(sessionId: string, token: string): Promise<void> {
