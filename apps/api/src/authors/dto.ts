@@ -47,6 +47,25 @@ export class AuthorOnboardingDto {
 
   @IsBoolean()
   acceptTerms!: boolean;
+
+  @IsOptional()
+  @IsUUID()
+  avatarAssetId?: string;
+
+  @IsOptional()
+  @IsBoolean()
+  useAccountPhoto?: boolean;
+}
+
+/** Exactly one of an uploaded author photo or the user's own account photo. */
+export class AuthorAvatarDto {
+  @IsOptional()
+  @IsUUID()
+  assetId?: string;
+
+  @IsOptional()
+  @IsBoolean()
+  useAccountPhoto?: boolean;
 }
 
 export class UpdateAuthorDto {

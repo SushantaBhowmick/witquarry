@@ -15,6 +15,10 @@ export const MfaEnrollmentRoute = () => SetMetadata(MFA_ENROLLMENT_ROUTE, true);
 export const ORIGIN_ONLY = 'auth:origin-only';
 export const OriginOnly = () => SetMetadata(ORIGIN_ONLY, true);
 
+/** Accepts multipart/form-data instead of JSON. Origin and CSRF checks still apply. */
+export const MULTIPART_UPLOAD = 'auth:multipart-upload';
+export const MultipartUpload = () => SetMetadata(MULTIPART_UPLOAD, true);
+
 export type AuthState = {
   userId: string;
   sessionId: string;
@@ -24,6 +28,7 @@ export type AuthState = {
   status: string;
   locale: string;
   emailVerifiedAt: Date | null;
+  avatarAssetId: string | null;
   roles: string[];
   permissions: Set<string>;
   mfaEnrolled: boolean;

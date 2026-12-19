@@ -54,6 +54,14 @@ describe('validateEnv', () => {
       authRecoveryWindowSeconds: 3600,
       authMfaLimit: 8,
       authMfaWindowSeconds: 900,
+      storageDriver: 'local',
+      r2: null,
+      mediaMaxUploadBytes: 5 * 1024 * 1024,
+      mediaUploadLimit: 20,
+      mediaUploadWindowSeconds: 3600,
+      mediaUserQuotaBytes: 25 * 1024 * 1024,
+      mediaTotalQuotaBytes: 5 * 1024 * 1024 * 1024,
+      mediaOrphanGraceHours: 24,
     });
   });
 
@@ -229,5 +237,64 @@ describe('validateEnv', () => {
         }),
       ).googleAuthEnabled,
     ).toBe(false);
+  });
+
+  describe('object storage', () => {
+    const endpoint = `https://${'a1'.repeat(16)}.r2.cloudflarestorage.com`;
+    const r2 = {
+      DATABASE_URL: databaseUrl,
+      STORAGE_DRIVER: 'r2',
+      R2_BUCKET: 'witquarry-media',
+      R2_ENDPOINT: endpoint,
+      R2_ACCESS_KEY_ID: 'test-access-key',
+      R2_SECRET_ACCESS_KEY: 'test-secret-key',
+    };
+
+    it('reads R2 settings only when the R2 driver is selected', () => {
+      expect(validateEnv(withSecrets(r2)).r2).toEqual({
+        bucket: 'witquarry-media',
+        region: 'auto',
+        endpoint,
+        accessKeyId: 'test-access-key',
+        secretAccessKey: 'test-secret-key',
+      });
+      expect(
+        validateEnv(withSecrets({ ...r2, STORAGE_DRIVER: 'local', R2_ENDPOINT: 'nonsense' })).r2,
+      ).toBeNull();
+    });
+
+    it('requires every R2 credential when the driver is enabled', () => {
+      expect(() =>
+        validateEnv(withSecrets({ ...r2, R2_SECRET_ACCESS_KEY: '' })),
+      ).toThrow(/R2_SECRET_ACCESS_KEY is required/);
+    });
+
+    it('accepts only a trusted HTTPS R2 endpoint', () => {
+      for (const bad of [
+        endpoint.replace('https:', 'http:'),
+        'https://example.com',
+        `${endpoint}/bucket`,
+        endpoint.replace('https://', 'https://user:pass@'),
+        'https://attacker.r2.cloudflarestorage.com.evil.test',
+      ]) {
+        expect(() => validateEnv(withSecrets({ ...r2, R2_ENDPOINT: bad }))).toThrow(/R2_ENDPOINT/);
+      }
+    });
+
+    it('never errors with credential values', () => {
+      try {
+        validateEnv(withSecrets({ ...r2, R2_BUCKET: 'Bad_Bucket' }));
+        throw new Error('expected a validation error');
+      } catch (error) {
+        expect((error as Error).message).toMatch(/R2_BUCKET/);
+        expect((error as Error).message).not.toMatch(/test-secret-key|test-access-key/);
+      }
+    });
+
+    it('keeps automated tests on local storage whatever the file says', () => {
+      const env = validateEnv(withSecrets({ ...r2, NODE_ENV: 'test' }));
+      expect(env.storageDriver).toBe('local');
+      expect(env.r2).toBeNull();
+    });
   });
 });

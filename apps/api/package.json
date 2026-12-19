@@ -24,9 +24,12 @@
     "auth:bootstrap": "node --env-file=../../.env dist/cli/auth-cli.js bootstrap",
     "auth:reset-mfa": "node --env-file=../../.env dist/cli/auth-cli.js reset-mfa",
     "mail:verify": "node --env-file=../../.env dist/cli/mail-cli.js verify",
-    "mail:test": "node --env-file=../../.env dist/cli/mail-cli.js test"
+    "mail:test": "node --env-file=../../.env dist/cli/mail-cli.js test",
+    "storage:verify": "node --env-file=../../.env dist/cli/media-cli.js verify-storage",
+    "media:cleanup": "node --env-file=../../.env dist/cli/media-cli.js cleanup"
   },
   "dependencies": {
+    "@aws-sdk/client-s3": "^3.1192.0",
     "@nestjs/common": "^12.0.1",
     "@nestjs/config": "^12.1.1",
     "@nestjs/core": "^12.0.1",
@@ -41,7 +44,8 @@
     "nodemailer": "^10.6.7",
     "otpauth": "^9.6.0",
     "reflect-metadata": "^0.2.2",
-    "rxjs": "^7.8.1"
+    "rxjs": "^7.8.1",
+    "sharp": "^0.35.6"
   },
   "devDependencies": {
     "@nestjs/cli": "^12.0.0",

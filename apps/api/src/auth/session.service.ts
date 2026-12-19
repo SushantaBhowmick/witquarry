@@ -151,6 +151,7 @@ export class SessionService {
       status: session.user.status,
       locale: session.user.locale,
       emailVerifiedAt: session.user.emailVerifiedAt,
+      avatarAssetId: session.user.avatarAssetId,
       roles: profile.roles,
       permissions: profile.permissions,
       mfaEnrolled: session.user.mfaCredential !== null,

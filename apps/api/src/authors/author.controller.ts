@@ -1,9 +1,20 @@
-import { Body, Controller, Get, HttpCode, Patch, Post, Put, Query, Req } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  HttpCode,
+  Patch,
+  Post,
+  Put,
+  Query,
+  Req,
+} from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import { CurrentUser, type AuthRequest, type AuthState } from '../auth/auth-state.js';
 import { TopicSelectionDto } from '../topics/dto.js';
 import { AuthorService } from './author.service.js';
-import { AuthorOnboardingDto, UpdateAuthorDto } from './dto.js';
+import { AuthorAvatarDto, AuthorOnboardingDto, UpdateAuthorDto } from './dto.js';
 
 @ApiTags('Authors')
 @Controller('authors')
@@ -56,6 +67,23 @@ export class AuthorController {
     @Req() request: AuthRequest,
   ) {
     return this.authors.setInterests(user, body.topicIds, request.requestId);
+  }
+
+  @Put('me/avatar')
+  @ApiOperation({ summary: 'Set the author photo from an upload or the account photo' })
+  setAvatar(
+    @CurrentUser() user: AuthState,
+    @Body() body: AuthorAvatarDto,
+    @Req() request: AuthRequest,
+  ) {
+    return this.authors.setAvatar(user, body, request.requestId);
+  }
+
+  @Delete('me/avatar')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'Remove the author photo' })
+  removeAvatar(@CurrentUser() user: AuthState, @Req() request: AuthRequest) {
+    return this.authors.setAvatar(user, null, request.requestId);
   }
 
   @Post('me/deactivate')

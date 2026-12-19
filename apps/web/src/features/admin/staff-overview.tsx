@@ -1,6 +1,6 @@
 'use client';
 
-import { ChevronRight, Shapes, ShieldCheck, UsersRound, type LucideIcon } from 'lucide-react';
+import { ChevronRight, FolderTree, Shapes, ShieldCheck, Tags, UsersRound, type LucideIcon } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { Link } from '@/i18n/navigation';
 import { useAuth } from '@/lib/auth/provider';
@@ -17,6 +17,12 @@ export function StaffOverview() {
   }
   if (hasPermission(user, 'topic.manage')) {
     modules.push({ href: '/admin/topics', icon: Shapes, title: t('topicsCard'), body: t('topicsCardBody') });
+  }
+  if (hasPermission(user, 'category.manage')) {
+    modules.push({ href: '/admin/categories', icon: FolderTree, title: t('categoriesCard'), body: t('categoriesCardBody') });
+  }
+  if (hasPermission(user, 'tag.manage')) {
+    modules.push({ href: '/admin/tags', icon: Tags, title: t('tagsCard'), body: t('tagsCardBody') });
   }
 
   return (

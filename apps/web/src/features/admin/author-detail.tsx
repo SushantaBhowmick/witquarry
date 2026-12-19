@@ -113,7 +113,7 @@ export function AuthorDetail({ id }: { id: string }) {
       </Link>
 
       <section className="flex flex-col gap-5 rounded-lg border border-border bg-surface p-5 shadow-xs sm:flex-row sm:items-center md:p-6">
-        <Avatar name={author.displayName} size="xl" />
+        <Avatar name={author.displayName} src={author.avatarUrl} size="xl" />
         <div className="min-w-0 flex-1">
           <h1 className="truncate font-serif text-[1.75rem] leading-tight text-foreground">{author.displayName}</h1>
           <p className="truncate text-[0.9375rem] text-muted">@{author.username}</p>

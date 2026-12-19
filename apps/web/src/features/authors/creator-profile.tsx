@@ -1,5 +1,6 @@
 'use client';
 
+import { UserRound } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { toast } from 'sonner';
@@ -18,6 +19,7 @@ import { PageHeader } from '@/components/ui/page-header';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Textarea } from '@/components/ui/textarea';
 import { useApiErrorMessage } from '@/features/auth/use-api-error';
+import { AVATAR_MAX_BYTES, PhotoUploader } from '@/features/media/photo-uploader';
 import { TopicPicker } from '@/features/topics/topic-picker';
 import { useAuthorProfile } from './use-author-profile';
 
@@ -34,7 +36,7 @@ export function CreatorProfile() {
   const [displayName, setDisplayName] = useState('');
   const [bio, setBio] = useState('');
   const [topicIds, setTopicIds] = useState<string[]>([]);
-  const [pending, setPending] = useState<'profile' | 'topics' | 'deactivate' | null>(null);
+  const [pending, setPending] = useState<'profile' | 'topics' | 'photo' | 'deactivate' | null>(null);
   const [profileError, setProfileError] = useState<string | null>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
 
@@ -69,6 +71,24 @@ export function CreatorProfile() {
       } else {
         toast.error(messageFor(err));
       }
+    } finally {
+      setPending(null);
+    }
+  }
+
+  const accountPhotoUrl = session.user?.avatarUrl ?? null;
+
+  function setAuthorPhoto(body: { assetId: string } | { useAccountPhoto: true }) {
+    return apiRequest<AuthorProfile>('/authors/me/avatar', { method: 'PUT', body, csrf: true });
+  }
+
+  async function reuseAccountPhoto() {
+    setPending('photo');
+    try {
+      setAuthor(await setAuthorPhoto({ useAccountPhoto: true }));
+      toast.success(t('photoSaved'));
+    } catch (err) {
+      toast.error(messageFor(err));
     } finally {
       setPending(null);
     }
@@ -151,6 +171,41 @@ export function CreatorProfile() {
           </FormField>
           {profileError ? <Alert tone="error">{profileError}</Alert> : null}
         </form>
+      </SectionCard>
+
+      <SectionCard id="photo" title={t('photoTitle')} description={t('photoSubtitle')}>
+        <div className="max-w-xl">
+          <PhotoUploader
+            name={author.displayName}
+            currentUrl={author.avatarUrl}
+            purpose="AUTHOR_AVATAR"
+            maxBytes={AVATAR_MAX_BYTES}
+            disabled={pending !== null}
+            onUploaded={async (media) => {
+              setAuthor(await setAuthorPhoto({ assetId: media.id }));
+              toast.success(t('photoSaved'));
+            }}
+            onRemove={async () => {
+              setAuthor(await apiRequest<AuthorProfile>('/authors/me/avatar', { method: 'DELETE', csrf: true }));
+              toast.success(t('photoRemoved'));
+            }}
+            extra={
+              accountPhotoUrl && accountPhotoUrl !== author.avatarUrl ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  loading={pending === 'photo'}
+                  disabled={pending !== null && pending !== 'photo'}
+                  onClick={() => void reuseAccountPhoto()}
+                >
+                  <UserRound aria-hidden />
+                  {t('useAccountPhoto')}
+                </Button>
+              ) : null
+            }
+          />
+        </div>
       </SectionCard>
 
       <SectionCard

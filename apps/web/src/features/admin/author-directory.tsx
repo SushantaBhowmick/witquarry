@@ -165,7 +165,7 @@ export function AuthorDirectory() {
                     className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-2 px-5 py-3.5 transition-colors hover:bg-surface-muted/50 md:grid-cols-[minmax(0,2fr)_9rem_9rem_5rem_1.5rem]"
                   >
                     <span className="flex min-w-0 items-center gap-3">
-                      <Avatar name={row.displayName} size="sm" />
+                      <Avatar name={row.displayName} src={row.avatarUrl} size="sm" />
                       <span className="min-w-0">
                         <span className="block truncate text-sm font-medium text-foreground">{row.displayName}</span>
                         <span className="block truncate text-[0.8125rem] text-muted">@{row.username}</span>

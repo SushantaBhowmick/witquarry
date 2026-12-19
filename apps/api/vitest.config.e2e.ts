@@ -12,6 +12,8 @@ export default defineConfig({
     include: ['test/**/*.e2e-spec.ts'],
     exclude: ['test/google.e2e-spec.ts'],
     globalSetup: ['./test/global-setup.ts'],
+    // Forked workers intermittently exit without an error on Windows; threads are stable.
+    pool: 'threads',
     fileParallelism: false,
     env: {
       NODE_ENV: 'test',

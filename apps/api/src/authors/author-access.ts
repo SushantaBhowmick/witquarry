@@ -1,5 +1,6 @@
 import type { Prisma } from '@witquarry/database';
 import { authError } from '../auth/http.js';
+import { mediaUrl } from '../media/media-url.js';
 import { toTopicView, type TopicView } from '../topics/topic.service.js';
 
 /** Serializes author state changes for one user across concurrent requests. */
@@ -53,6 +54,7 @@ export type AuthorView = {
   displayName: string;
   username: string;
   bio: string | null;
+  avatarUrl: string | null;
   status: AuthorStatus;
   onboardedAt: Date;
   updatedAt: Date;
@@ -65,6 +67,7 @@ export function toAuthorView(author: AuthorRow, locale: string): AuthorView {
     displayName: author.displayName,
     username: author.username,
     bio: author.bio,
+    avatarUrl: mediaUrl(author.avatarAssetId),
     status: author.status,
     onboardedAt: author.onboardedAt,
     updatedAt: author.updatedAt,

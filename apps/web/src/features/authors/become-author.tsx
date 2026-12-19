@@ -1,6 +1,6 @@
 'use client';
 
-import { Check, PenLine } from 'lucide-react';
+import { Check, PenLine, UserRound } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { toast } from 'sonner';
@@ -22,6 +22,7 @@ import { PageHeader } from '@/components/ui/page-header';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Textarea } from '@/components/ui/textarea';
 import { useApiErrorMessage } from '@/features/auth/use-api-error';
+import { AVATAR_MAX_BYTES, PhotoUploader, discardUpload } from '@/features/media/photo-uploader';
 import { TopicPicker } from '@/features/topics/topic-picker';
 
 const MAX_TOPICS = 5;
@@ -29,6 +30,9 @@ const BIO_MAX = 280;
 const USERNAME_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
 type UsernameState = { status: 'idle' | 'checking' } | { status: 'done'; check: UsernameCheck };
+
+/** An uploaded photo stays staged (unattached) until onboarding succeeds. */
+type PhotoChoice = { kind: 'none' } | { kind: 'account' } | { kind: 'upload'; assetId: string; url: string };
 
 function normalizeUsername(value: string): string {
   return value.normalize('NFKC').trim().replace(/^@/, '').toLowerCase();
@@ -73,10 +77,17 @@ export function BecomeAuthor() {
   const [bio, setBio] = useState('');
   const [topicIds, setTopicIds] = useState<string[]>([]);
   const [accepted, setAccepted] = useState(false);
+  const [photo, setPhoto] = useState<PhotoChoice>({ kind: 'none' });
   const [usernameState, setUsernameState] = useState<UsernameState>({ status: 'idle' });
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
+  const choosePhoto = (next: PhotoChoice) => {
+    if (photo.kind === 'upload' && !(next.kind === 'upload' && next.assetId === photo.assetId)) {
+      discardUpload(photo.assetId);
+    }
+    setPhoto(next);
+  };
   const clearError = (field: string) =>
     setErrors((current) => (current[field] ? { ...current, [field]: '' } : current));
 
@@ -127,6 +138,9 @@ export function BecomeAuthor() {
     };
   }, [formatOk, normalized]);
 
+  const accountPhotoUrl = session.user?.avatarUrl ?? null;
+  const photoUrl =
+    photo.kind === 'upload' ? photo.url : photo.kind === 'account' ? accountPhotoUrl : null;
   const suggested = useMemo(() => new Set(context?.suggestedTopicIds ?? []), [context]);
   const usernameMessage = (() => {
     if (!username.trim()) {
@@ -192,6 +206,8 @@ export function BecomeAuthor() {
           dateOfBirth,
           ...(bio.trim() ? { bio: bio.trim() } : {}),
           topicIds,
+          ...(photo.kind === 'upload' ? { avatarAssetId: photo.assetId } : {}),
+          ...(photo.kind === 'account' ? { useAccountPhoto: true } : {}),
           termsVersion: context.termsVersion,
           acceptTerms: true,
         },
@@ -209,6 +225,10 @@ export function BecomeAuthor() {
       } else if (code === 'DATE_OF_BIRTH_INVALID') {
         setStep(1);
         setErrors({ dateOfBirth: t('dateOfBirthInvalid') });
+      } else if (code === 'MEDIA_UNAVAILABLE' || code === 'NO_ACCOUNT_PHOTO') {
+        setStep(1);
+        choosePhoto({ kind: 'none' });
+        setErrors({ photo: messageFor(error) });
       } else if (code === 'AUTHOR_PROFILE_EXISTS') {
         setContext({ ...context, hasProfile: true });
       } else {
@@ -365,14 +385,53 @@ export function BecomeAuthor() {
                   }}
                 />
               </FormField>
+              <section aria-labelledby="author-photo-title" className="space-y-2">
+                <div>
+                  <h2 id="author-photo-title" className="text-sm font-medium text-foreground">
+                    {t('photoTitle')} <span className="font-normal text-muted">({t('bioOptional')})</span>
+                  </h2>
+                  <p className="mt-0.5 text-[0.8125rem] text-muted">{t('photoHint')}</p>
+                </div>
+                <PhotoUploader
+                  name={displayName.trim() || '?'}
+                  currentUrl={photoUrl}
+                  purpose="AUTHOR_AVATAR"
+                  maxBytes={AVATAR_MAX_BYTES}
+                  onUploaded={(media) => {
+                    choosePhoto({ kind: 'upload', assetId: media.id, url: media.url });
+                    clearError('photo');
+                  }}
+                  onRemove={() => choosePhoto({ kind: 'none' })}
+                  extra={
+                    accountPhotoUrl && photo.kind !== 'account' ? (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => {
+                          choosePhoto({ kind: 'account' });
+                          clearError('photo');
+                        }}
+                      >
+                        <UserRound aria-hidden />
+                        {t('useAccountPhoto')}
+                      </Button>
+                    ) : null
+                  }
+                />
+                {errors.photo ? (
+                  <p role="alert" className="text-[0.8125rem] text-error">
+                    {errors.photo}
+                  </p>
+                ) : null}
+              </section>
             </div>
             <aside className="flex flex-col items-center gap-3 rounded-md border border-border bg-surface-muted/50 p-5 text-center lg:self-start">
-              <Avatar name={displayName.trim() || '?'} size="xl" />
+              <Avatar name={displayName.trim() || '?'} src={photoUrl} size="xl" />
               <div className="min-w-0">
                 <p className="truncate font-serif text-lg text-foreground">{displayName.trim() || t('displayName')}</p>
                 <p className="truncate text-sm text-muted">@{normalized || 'username'}</p>
               </div>
-              <p className="text-xs leading-5 text-muted">{t('avatarNote')}</p>
             </aside>
             <div className="flex justify-end border-t border-border pt-5 lg:col-span-2">
               <Button type="submit">{t('continue')}</Button>

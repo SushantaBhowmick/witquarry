@@ -136,6 +136,7 @@ export class LoginService {
       status: user.status,
       locale: user.locale,
       emailVerifiedAt: user.emailVerifiedAt,
+      avatarAssetId: user.avatarAssetId,
       roles: profile.roles,
       permissions: profile.permissions,
       mfaEnrolled: user.mfaCredential !== null,

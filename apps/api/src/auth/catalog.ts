@@ -12,6 +12,8 @@ export const PERMISSIONS = [
   { key: 'author.read', description: 'View the author directory' },
   { key: 'author.suspend', description: 'Suspend or restore an author' },
   { key: 'topic.manage', description: 'Manage the topic catalog' },
+  { key: 'category.manage', description: 'Manage editorial categories and their images' },
+  { key: 'tag.manage', description: 'Manage content tags' },
   { key: 'media.upload.own', description: 'Upload the user own media' },
   { key: 'analytics.read.own', description: 'Read the user own analytics' },
   { key: 'analytics.read.aggregate', description: 'Read aggregate analytics' },

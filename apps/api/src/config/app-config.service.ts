@@ -5,6 +5,8 @@ import type {
   LogLevel,
   MailTransportMode,
   NodeEnvironment,
+  R2Settings,
+  StorageDriverName,
 } from './env.js';
 
 export type SessionCookieOptions = {
@@ -164,6 +166,38 @@ export class AppConfigService {
 
   get authMfaWindowSeconds(): number {
     return this.config.get('authMfaWindowSeconds', { infer: true });
+  }
+
+  get storageDriver(): StorageDriverName {
+    return this.config.get('storageDriver', { infer: true });
+  }
+
+  get r2(): R2Settings | null {
+    return this.config.get('r2', { infer: true });
+  }
+
+  get mediaMaxUploadBytes(): number {
+    return this.config.get('mediaMaxUploadBytes', { infer: true });
+  }
+
+  get mediaUploadLimit(): number {
+    return this.config.get('mediaUploadLimit', { infer: true });
+  }
+
+  get mediaUploadWindowSeconds(): number {
+    return this.config.get('mediaUploadWindowSeconds', { infer: true });
+  }
+
+  get mediaUserQuotaBytes(): number {
+    return this.config.get('mediaUserQuotaBytes', { infer: true });
+  }
+
+  get mediaTotalQuotaBytes(): number {
+    return this.config.get('mediaTotalQuotaBytes', { infer: true });
+  }
+
+  get mediaOrphanGraceHours(): number {
+    return this.config.get('mediaOrphanGraceHours', { infer: true });
   }
 
   get swaggerEnabled(): boolean {

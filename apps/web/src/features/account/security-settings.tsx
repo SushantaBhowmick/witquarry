@@ -15,6 +15,7 @@ import { PasswordInput } from '@/components/ui/password-input';
 import { NewPasswordField } from '@/features/auth/password-field';
 import { ReadingPreferences } from '@/features/preferences/reading-preferences';
 import { ProfileForm } from './profile-form';
+import { ProfilePhoto } from './profile-photo';
 import { useApiErrorMessage } from '@/features/auth/use-api-error';
 import { isPasswordStrong } from '@/lib/auth/password-policy';
 
@@ -62,6 +63,7 @@ export function SecuritySettings() {
   return (
     <div className="space-y-6">
       <PageHeader title={t('settingsTitle')} />
+      <ProfilePhoto />
       <ProfileForm />
       <ReadingPreferences />
       <SectionCard

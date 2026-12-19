@@ -33,6 +33,26 @@ enum AuthorStatus {
   INACTIVE
 }
 
+enum StorageDriver {
+  LOCAL
+  R2
+}
+
+enum MediaPurpose {
+  USER_AVATAR
+  AUTHOR_AVATAR
+  CATEGORY_IMAGE
+}
+
+/// PENDING: row written before the object upload. DELETING: no longer attachable;
+/// the object is being or will be removed by cleanup.
+enum MediaStatus {
+  PENDING
+  READY
+  FAILED
+  DELETING
+}
+
 model User {
   id              String     @id @default(uuid()) @db.Uuid
   email           String     @unique @db.VarChar(320)
@@ -45,9 +65,12 @@ model User {
   authVersion     Int        @default(0)
   /// Private identity data. Date-only; never returned by any API response.
   dateOfBirth     DateTime?  @db.Date
+  avatarAssetId   String?    @db.Uuid
   createdAt       DateTime   @default(now()) @db.Timestamptz(3)
   updatedAt       DateTime   @updatedAt @db.Timestamptz(3)
 
+  avatar                 MediaAsset?              @relation("UserAvatar", fields: [avatarAssetId], references: [id], onDelete: Restrict)
+  mediaAssets            MediaAsset[]             @relation("MediaOwner")
   roleGrants             UserRole[]               @relation("UserRoleSubject")
   grantedRoles           UserRole[]               @relation("UserRoleGrantor")
   sessions               Session[]
@@ -64,6 +87,7 @@ model User {
   authorProfile          AuthorProfile?
   creatorTerms           CreatorTermsAcceptance[]
 
+  @@index([avatarAssetId])
   @@map("users")
 }
 
@@ -350,15 +374,19 @@ model AuthorProfile {
   username     String       @unique @db.VarChar(30)
   bio          String?      @db.VarChar(280)
   status       AuthorStatus @default(DRAFT_ONLY)
+  /// May point at the user's own account avatar when they explicitly reuse it.
+  avatarAssetId String?     @db.Uuid
   onboardedAt  DateTime     @db.Timestamptz(3)
   createdAt    DateTime     @default(now()) @db.Timestamptz(3)
   updatedAt    DateTime     @updatedAt @db.Timestamptz(3)
 
   user      User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  avatar    MediaAsset?      @relation("AuthorAvatar", fields: [avatarAssetId], references: [id], onDelete: Restrict)
   interests AuthorInterest[]
 
   @@index([status, onboardedAt])
   @@index([onboardedAt])
+  @@index([avatarAssetId])
   @@map("author_profiles")
 }
 
@@ -385,4 +413,76 @@ model CreatorTermsAcceptance {
 
   @@unique([userId, version])
   @@map("creator_terms_acceptances")
+}
+
+/// Editorial navigation, separate from personal interest topics. Never hard-deleted.
+model Category {
+  id           String   @id @default(uuid()) @db.Uuid
+  slug         String   @unique @db.VarChar(64)
+  isActive     Boolean  @default(true)
+  displayOrder Int      @default(0)
+  imageAssetId String?  @db.Uuid
+  createdAt    DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt    DateTime @updatedAt @db.Timestamptz(3)
+
+  image        MediaAsset?           @relation("CategoryImage", fields: [imageAssetId], references: [id], onDelete: Restrict)
+  translations CategoryTranslation[]
+
+  @@index([isActive, displayOrder])
+  @@index([imageAssetId])
+  @@map("categories")
+}
+
+model CategoryTranslation {
+  categoryId  String   @db.Uuid
+  locale      String   @db.VarChar(16)
+  name        String   @db.VarChar(80)
+  description String   @db.VarChar(500)
+  updatedAt   DateTime @updatedAt @db.Timestamptz(3)
+
+  category Category @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+
+  @@id([categoryId, locale])
+  @@map("category_translations")
+}
+
+/// Content descriptors. The slug is the case-insensitive identity of the name.
+model Tag {
+  id        String   @id @default(uuid()) @db.Uuid
+  name      String   @db.VarChar(60)
+  slug      String   @unique @db.VarChar(64)
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+
+  @@index([isActive, name])
+  @@map("tags")
+}
+
+/// Metadata for one stored object. Binaries live in object storage, never here.
+model MediaAsset {
+  id            String        @id @default(uuid()) @db.Uuid
+  ownerId       String?       @db.Uuid
+  driver        StorageDriver
+  storageKey    String        @unique @db.VarChar(200)
+  purpose       MediaPurpose
+  mimeType      String        @db.VarChar(64)
+  originalBytes Int
+  bytes         Int
+  width         Int
+  height        Int
+  status        MediaStatus   @default(PENDING)
+  altText       String?       @db.VarChar(200)
+  credit        String?       @db.VarChar(200)
+  createdAt     DateTime      @default(now()) @db.Timestamptz(3)
+  updatedAt     DateTime      @updatedAt @db.Timestamptz(3)
+
+  owner          User?           @relation("MediaOwner", fields: [ownerId], references: [id], onDelete: SetNull)
+  userAvatars    User[]          @relation("UserAvatar")
+  authorAvatars  AuthorProfile[] @relation("AuthorAvatar")
+  categoryImages Category[]      @relation("CategoryImage")
+
+  @@index([ownerId, status])
+  @@index([status, updatedAt])
+  @@map("media_assets")
 }

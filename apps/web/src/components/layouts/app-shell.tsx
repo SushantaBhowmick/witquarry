@@ -37,7 +37,7 @@ export function AppShell({
         <div className="sticky top-24">
           {auth.user ? (
             <div className="mb-6 flex items-center gap-3 px-2">
-              <Avatar name={displayName(auth.user)} />
+              <Avatar name={displayName(auth.user)} src={auth.user.avatarUrl} />
               <div className="min-w-0">
                 <p className="text-xs text-muted">{account('signedInAs')}</p>
                 <p className="truncate text-sm font-medium text-foreground">

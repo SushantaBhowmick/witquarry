@@ -1,6 +1,6 @@
 'use client';
 
-import { Shapes, ShieldCheck, UsersRound } from 'lucide-react';
+import { FolderTree, Shapes, ShieldCheck, Tags, UsersRound } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { useTranslations } from 'next-intl';
 import { AppShell, type ShellLink } from '@/components/layouts/app-shell';
@@ -18,6 +18,12 @@ export default function StaffLayout({ children }: { children: ReactNode }) {
   }
   if (hasPermission(user, 'topic.manage')) {
     links.push({ href: '/admin/topics', label: t('topics'), icon: Shapes });
+  }
+  if (hasPermission(user, 'category.manage')) {
+    links.push({ href: '/admin/categories', label: t('categories'), icon: FolderTree });
+  }
+  if (hasPermission(user, 'tag.manage')) {
+    links.push({ href: '/admin/tags', label: t('tags'), icon: Tags });
   }
 
   return (

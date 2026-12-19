@@ -25,6 +25,48 @@ export type PublicUser = {
   permissions: string[];
   mfaEnrolled: boolean;
   mfaVerified: boolean;
+  avatarUrl: string | null;
+};
+
+export type MediaPurpose = 'USER_AVATAR' | 'AUTHOR_AVATAR' | 'CATEGORY_IMAGE';
+
+export type UploadedMedia = {
+  id: string;
+  url: string;
+  purpose: MediaPurpose;
+  width: number;
+  height: number;
+};
+
+export type Category = {
+  id: string;
+  slug: string;
+  name: string;
+  description: string | null;
+  isActive: boolean;
+  displayOrder: number;
+  imageUrl: string | null;
+  updatedAt: string;
+};
+
+export type CategoryDetail = {
+  category: Category;
+  history: Array<{
+    id: string;
+    action: string;
+    createdAt: string;
+    actorName: string | null;
+    /** Comma-separated field names. */
+    fields: string | null;
+  }>;
+};
+
+export type Tag = {
+  id: string;
+  name: string;
+  slug: string;
+  isActive: boolean;
+  updatedAt: string;
 };
 
 export type LoginResult =
@@ -71,6 +113,7 @@ export type AuthorProfile = {
   onboardedAt: string;
   updatedAt: string;
   interests: Topic[];
+  avatarUrl: string | null;
 };
 
 export type AuthorOnboardingContext = {
@@ -95,6 +138,7 @@ export type AdminAuthorRow = {
   status: AuthorStatus;
   onboardedAt: string;
   topicCount: number;
+  avatarUrl: string | null;
 };
 
 export type AdminAuthorDetail = {

@@ -7,6 +7,7 @@ import type { AuthState } from '../auth/auth-state.js';
 import { CatalogService } from '../auth/catalog.service.js';
 import { authError } from '../auth/http.js';
 import { MailerService } from '../auth/mailer.service.js';
+import { MediaService } from '../media/media.service.js';
 import { resolveContentLocale } from '../topics/catalog.js';
 import { TopicService } from '../topics/topic.service.js';
 import {
@@ -38,7 +39,13 @@ export type OnboardingInput = {
   topicIds: string[];
   termsVersion: string;
   acceptTerms: boolean;
+  avatarAssetId?: string;
+  useAccountPhoto?: boolean;
 };
+
+export type AuthorAvatarChoice = { assetId?: string; useAccountPhoto?: boolean };
+
+const AUTHOR_PHOTO_PURPOSES = ['AUTHOR_AVATAR'] as const;
 
 export type UsernameCheck = {
   username: string;
@@ -56,6 +63,7 @@ export class AuthorService {
     private readonly catalog: CatalogService,
     private readonly mailer: MailerService,
     private readonly topics: TopicService,
+    private readonly media: MediaService,
   ) {}
 
   async me(auth: AuthState): Promise<AuthorView | null> {
@@ -155,6 +163,13 @@ export class AuthorService {
         if (taken) {
           throw authError(409, 'USERNAME_TAKEN', 'This username is already taken');
         }
+        const avatarAssetId =
+          input.avatarAssetId || input.useAccountPhoto
+            ? await this.resolveAvatar(tx, auth.userId, {
+                assetId: input.avatarAssetId,
+                useAccountPhoto: input.useAccountPhoto,
+              })
+            : null;
 
         const now = new Date();
         const created = await tx.authorProfile.create({
@@ -163,6 +178,7 @@ export class AuthorService {
             displayName,
             username,
             bio: bio ?? null,
+            avatarAssetId,
             status: 'DRAFT_ONLY',
             onboardedAt: now,
             interests: { create: topicIds.map((topicId) => ({ topicId })) },
@@ -183,7 +199,11 @@ export class AuthorService {
             actorId: auth.userId,
             targetId: created.id,
             requestId,
-            metadata: { termsVersion: CREATOR_TERMS_VERSION, topics: topicIds.length },
+            metadata: {
+              termsVersion: CREATOR_TERMS_VERSION,
+              topics: topicIds.length,
+              photo: avatarAssetId !== null,
+            },
           },
           tx,
         );
@@ -265,6 +285,40 @@ export class AuthorService {
     });
   }
 
+  /** Sets, replaces or (with null) removes the author photo. */
+  async setAvatar(
+    auth: AuthState,
+    choice: AuthorAvatarChoice | null,
+    requestId?: string | null,
+  ): Promise<AuthorView> {
+    let previous: string | null = null;
+    const view = await this.mutateOwn(auth, async (tx, author) => {
+      const next = choice ? await this.resolveAvatar(tx, auth.userId, choice) : null;
+      const current = await tx.authorProfile.findUniqueOrThrow({
+        where: { id: author.id },
+        select: { avatarAssetId: true },
+      });
+      if (current.avatarAssetId === next) {
+        return;
+      }
+      await tx.authorProfile.update({ where: { id: author.id }, data: { avatarAssetId: next } });
+      await this.audit.record(
+        {
+          action: next ? 'author.avatar.updated' : 'author.avatar.removed',
+          targetType: 'author',
+          actorId: auth.userId,
+          targetId: author.id,
+          requestId,
+          metadata: next ? { source: choice?.useAccountPhoto ? 'account' : 'upload' } : undefined,
+        },
+        tx,
+      );
+      previous = current.avatarAssetId;
+    });
+    await this.media.discard(previous);
+    return view;
+  }
+
   async deactivate(auth: AuthState, requestId?: string | null): Promise<AuthorView> {
     return this.mutateOwn(auth, async (tx, author) => {
       await tx.authorProfile.update({ where: { id: author.id }, data: { status: 'INACTIVE' } });
@@ -333,6 +387,33 @@ export class AuthorService {
       });
     });
     return toAuthorView(author, resolveContentLocale(auth.locale));
+  }
+
+  /**
+   * An uploaded author photo, or the account photo only when explicitly chosen,
+   * so a private account photo is never shown on the author profile by default.
+   */
+  private async resolveAvatar(
+    tx: Prisma.TransactionClient,
+    userId: string,
+    choice: AuthorAvatarChoice,
+  ): Promise<string> {
+    if (Boolean(choice.useAccountPhoto) === Boolean(choice.assetId)) {
+      throw authError(400, 'VALIDATION_ERROR', 'Choose one photo source');
+    }
+    if (choice.assetId) {
+      await this.media.requireAttachable(tx, choice.assetId, AUTHOR_PHOTO_PURPOSES, userId);
+      return choice.assetId;
+    }
+    const user = await tx.user.findUniqueOrThrow({
+      where: { id: userId },
+      select: { avatarAssetId: true },
+    });
+    if (!user.avatarAssetId) {
+      throw authError(400, 'NO_ACCOUNT_PHOTO', 'Add an account photo first');
+    }
+    await this.media.requireAttachable(tx, user.avatarAssetId, ['USER_AVATAR'], userId);
+    return user.avatarAssetId;
   }
 
   private async suggestUsername(auth: AuthState): Promise<string> {

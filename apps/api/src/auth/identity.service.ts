@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import type { Response } from 'express';
 import { AppConfigService } from '../config/app-config.service.js';
 import { PrismaService } from '../database/prisma.service.js';
+import { mediaUrl } from '../media/media-url.js';
 import { AuditService } from './audit.service.js';
 import type { AuthState } from './auth-state.js';
 import { clearAuthCookies } from './cookies.js';
@@ -487,6 +488,8 @@ export type PublicUser = {
   status: string;
   locale: string;
   emailVerifiedAt: string | null;
+  /** Private profile photo path; never a storage key or bucket URL. */
+  avatarUrl: string | null;
   roles: string[];
   permissions: string[];
   mfaEnrolled: boolean;
@@ -501,6 +504,7 @@ export function toPublicUser(auth: AuthState): PublicUser {
     status: auth.status,
     locale: auth.locale,
     emailVerifiedAt: auth.emailVerifiedAt?.toISOString() ?? null,
+    avatarUrl: mediaUrl(auth.avatarAssetId),
     roles: auth.roles,
     permissions: [...auth.permissions].sort(),
     mfaEnrolled: auth.mfaEnrolled,

@@ -195,3 +195,73 @@ export async function apiRequest<T>(
 
   return payload as T;
 }
+
+type UploadOptions = {
+  onProgress?: (percent: number) => void;
+  signal?: AbortSignal;
+};
+
+function sendUpload(
+  path: string,
+  file: File,
+  token: string,
+  options: UploadOptions,
+): Promise<{ status: number; payload: unknown; requestId: string | null }> {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', `${API_PREFIX}${path}`);
+    xhr.withCredentials = true;
+    xhr.setRequestHeader('Accept', 'application/json');
+    xhr.setRequestHeader(CSRF_HEADER, token);
+    xhr.upload.onprogress = (event) => {
+      if (event.lengthComputable) {
+        options.onProgress?.(Math.min(100, Math.round((event.loaded / event.total) * 100)));
+      }
+    };
+    xhr.onload = () => {
+      let payload: unknown = null;
+      try {
+        payload = xhr.responseText ? (JSON.parse(xhr.responseText) as unknown) : null;
+      } catch {
+        payload = null;
+      }
+      resolve({ status: xhr.status, payload, requestId: xhr.getResponseHeader('x-request-id') });
+    };
+    xhr.onerror = () => reject(new ApiError(0, { code: 'NETWORK', message: 'Network request failed', requestId: 'local' }));
+    xhr.onabort = () => reject(new DOMException('Upload aborted', 'AbortError'));
+    options.signal?.addEventListener('abort', () => xhr.abort(), { once: true });
+    const form = new FormData();
+    form.append('file', file);
+    xhr.send(form);
+  });
+}
+
+/** Multipart upload with progress reporting; same CSRF and refresh rules as `apiRequest`. */
+export async function uploadFile<T>(
+  path: string,
+  file: File,
+  options: UploadOptions = {},
+): Promise<T> {
+  let result = await sendUpload(path, file, await ensureCsrf(), options);
+  if (result.status === 401 && (await refreshSession())) {
+    options.onProgress?.(0);
+    result = await sendUpload(path, file, await ensureCsrf(), options);
+  }
+  if (result.status < 200 || result.status >= 300) {
+    const failure = result.payload as ApiFailure | null;
+    const errorBody = failure?.error ?? {
+      code: result.status === 413 ? 'PAYLOAD_TOO_LARGE' : 'GENERIC',
+      message: 'Upload failed',
+      requestId: result.requestId ?? 'unknown',
+    };
+    if (errorBody.code === 'CSRF_INVALID') {
+      csrfToken = null;
+    }
+    throw new ApiError(result.status, errorBody);
+  }
+  const payload = result.payload;
+  if (payload && typeof payload === 'object' && 'data' in payload) {
+    return (payload as ApiSuccess<T>).data;
+  }
+  return payload as T;
+}

@@ -8,6 +8,7 @@ import type { AuthState } from '../auth/auth-state.js';
 import { CatalogService } from '../auth/catalog.service.js';
 import { authError } from '../auth/http.js';
 import { MailerService } from '../auth/mailer.service.js';
+import { mediaUrl } from '../media/media-url.js';
 import { resolveContentLocale } from '../topics/catalog.js';
 import {
   AUTHOR_WITH_INTERESTS,
@@ -36,6 +37,7 @@ export type AdminAuthorRow = {
   id: string;
   displayName: string;
   username: string;
+  avatarUrl: string | null;
   status: AuthorStatus;
   onboardedAt: Date;
   topicCount: number;
@@ -101,12 +103,17 @@ export class AuthorAdminService {
           username: true,
           status: true,
           onboardedAt: true,
+          avatarAssetId: true,
           _count: { select: { interests: true } },
         },
       }),
     ]);
     return new ResponseEnvelope(
-      rows.map(({ _count, ...row }) => ({ ...row, topicCount: _count.interests })),
+      rows.map(({ _count, avatarAssetId, ...row }) => ({
+        ...row,
+        avatarUrl: mediaUrl(avatarAssetId),
+        topicCount: _count.interests,
+      })),
       { page, pageSize, total },
     );
   }

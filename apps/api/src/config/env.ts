@@ -5,12 +5,22 @@ import { fileURLToPath } from 'node:url';
 export const NODE_ENVIRONMENTS = ['development', 'test', 'production'] as const;
 export const LOG_LEVELS = ['debug', 'info', 'warn', 'error'] as const;
 export const MAIL_TRANSPORTS = ['capture', 'smtp'] as const;
+export const STORAGE_DRIVERS = ['local', 'r2'] as const;
 /** MAIL_DEV_ALLOWED_RECIPIENTS value that lets development SMTP mail reach any recipient. */
 export const ALLOW_ALL_RECIPIENTS = '*';
 
 export type NodeEnvironment = (typeof NODE_ENVIRONMENTS)[number];
 export type LogLevel = (typeof LOG_LEVELS)[number];
 export type MailTransportMode = (typeof MAIL_TRANSPORTS)[number];
+export type StorageDriverName = (typeof STORAGE_DRIVERS)[number];
+
+export type R2Settings = {
+  bucket: string;
+  region: string;
+  endpoint: string;
+  accessKeyId: string;
+  secretAccessKey: string;
+};
 
 export type AppEnv = {
   nodeEnv: NodeEnvironment;
@@ -51,6 +61,15 @@ export type AppEnv = {
   authRecoveryWindowSeconds: number;
   authMfaLimit: number;
   authMfaWindowSeconds: number;
+  storageDriver: StorageDriverName;
+  /** Present only when STORAGE_DRIVER=r2. */
+  r2: R2Settings | null;
+  mediaMaxUploadBytes: number;
+  mediaUploadLimit: number;
+  mediaUploadWindowSeconds: number;
+  mediaUserQuotaBytes: number;
+  mediaTotalQuotaBytes: number;
+  mediaOrphanGraceHours: number;
 };
 
 export function findRepoRoot(
@@ -209,6 +228,56 @@ export function validateEnv(source: Record<string, unknown>): AppEnv {
     86_400,
     errors,
   );
+  const storageDriver = readStorageDriver(source.STORAGE_DRIVER, nodeEnv, errors);
+  const r2 = storageDriver === 'r2' ? readR2(source, errors) : null;
+  const mediaMaxUploadBytes = readBoundedInt(
+    source.MEDIA_MAX_UPLOAD_BYTES,
+    'MEDIA_MAX_UPLOAD_BYTES',
+    5 * 1024 * 1024,
+    64 * 1024,
+    20 * 1024 * 1024,
+    errors,
+  );
+  const mediaUploadLimit = readBoundedInt(
+    source.MEDIA_UPLOAD_LIMIT,
+    'MEDIA_UPLOAD_LIMIT',
+    20,
+    1,
+    1000,
+    errors,
+  );
+  const mediaUploadWindowSeconds = readBoundedInt(
+    source.MEDIA_UPLOAD_WINDOW_SECONDS,
+    'MEDIA_UPLOAD_WINDOW_SECONDS',
+    3600,
+    1,
+    86_400,
+    errors,
+  );
+  const mediaUserQuotaBytes = readBoundedInt(
+    source.MEDIA_USER_QUOTA_BYTES,
+    'MEDIA_USER_QUOTA_BYTES',
+    25 * 1024 * 1024,
+    1024 * 1024,
+    1024 * 1024 * 1024,
+    errors,
+  );
+  const mediaTotalQuotaBytes = readBoundedInt(
+    source.MEDIA_TOTAL_QUOTA_BYTES,
+    'MEDIA_TOTAL_QUOTA_BYTES',
+    5 * 1024 * 1024 * 1024,
+    1024 * 1024,
+    1024 * 1024 * 1024 * 1024,
+    errors,
+  );
+  const mediaOrphanGraceHours = readBoundedInt(
+    source.MEDIA_ORPHAN_GRACE_HOURS,
+    'MEDIA_ORPHAN_GRACE_HOURS',
+    24,
+    1,
+    24 * 90,
+    errors,
+  );
 
   if (memberIdleSeconds > memberAbsoluteSeconds) {
     errors.push('MEMBER_IDLE_SECONDS cannot exceed MEMBER_ABSOLUTE_SECONDS');
@@ -261,7 +330,83 @@ export function validateEnv(source: Record<string, unknown>): AppEnv {
     authRecoveryWindowSeconds,
     authMfaLimit,
     authMfaWindowSeconds,
+    storageDriver,
+    r2,
+    mediaMaxUploadBytes,
+    mediaUploadLimit,
+    mediaUploadWindowSeconds,
+    mediaUserQuotaBytes,
+    mediaTotalQuotaBytes,
+    mediaOrphanGraceHours,
   };
+}
+
+function readStorageDriver(
+  value: unknown,
+  nodeEnv: NodeEnvironment,
+  errors: string[],
+): StorageDriverName {
+  // Automated tests never touch real object storage, whatever .env says.
+  if (nodeEnv === 'test' || value === undefined || value === '') {
+    return 'local';
+  }
+  if (typeof value === 'string' && STORAGE_DRIVERS.some((driver) => driver === value)) {
+    return value as StorageDriverName;
+  }
+  errors.push('STORAGE_DRIVER must be local or r2');
+  return 'local';
+}
+
+function readR2(source: Record<string, unknown>, errors: string[]): R2Settings | null {
+  const bucket = readRequiredText(source.R2_BUCKET, 'R2_BUCKET', errors);
+  const accessKeyId = readRequiredText(source.R2_ACCESS_KEY_ID, 'R2_ACCESS_KEY_ID', errors);
+  const secretAccessKey = readRequiredText(
+    source.R2_SECRET_ACCESS_KEY,
+    'R2_SECRET_ACCESS_KEY',
+    errors,
+  );
+  const region = readOptionalText(source.R2_REGION) ?? 'auto';
+  const endpoint = readR2Endpoint(source.R2_ENDPOINT, errors);
+  if (bucket && !/^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/.test(bucket)) {
+    errors.push('R2_BUCKET must be a valid bucket name');
+  }
+  if (!/^[a-z0-9-]{1,32}$/.test(region)) {
+    errors.push('R2_REGION must be a region label such as auto');
+  }
+  if (!bucket || !accessKeyId || !secretAccessKey || !endpoint) {
+    return null;
+  }
+  return { bucket, region, endpoint, accessKeyId, secretAccessKey };
+}
+
+/** Only the Cloudflare R2 S3 endpoint shape is trusted, over HTTPS. */
+function readR2Endpoint(value: unknown, errors: string[]): string | null {
+  const text = readRequiredText(value, 'R2_ENDPOINT', errors);
+  if (!text) {
+    return null;
+  }
+  try {
+    const url = new URL(text);
+    const trusted =
+      url.protocol === 'https:' &&
+      !url.username &&
+      !url.password &&
+      !url.port &&
+      (url.pathname === '/' || url.pathname === '') &&
+      !url.search &&
+      !url.hash &&
+      /^[a-f0-9]{32}(?:\.[a-z]{2,8})?\.r2\.cloudflarestorage\.com$/.test(url.hostname);
+    if (!trusted) {
+      errors.push(
+        'R2_ENDPOINT must be https://<32-character account ID>.r2.cloudflarestorage.com without credentials or a path',
+      );
+      return null;
+    }
+    return url.origin;
+  } catch {
+    errors.push('R2_ENDPOINT must be a valid URL');
+    return null;
+  }
 }
 
 function readNodeEnv(value: unknown, errors: string[]): NodeEnvironment {

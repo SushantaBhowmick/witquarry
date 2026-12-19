@@ -73,7 +73,7 @@ export function PublicHeader() {
                 className="group flex max-w-64 items-center gap-2.5 rounded-full py-1 pr-2.5 pl-1 text-sm transition-colors hover:bg-surface-muted data-[state=open]:bg-surface-muted"
                 aria-label={t('userMenu')}
               >
-                <Avatar name={displayName(user)} size="sm" />
+                <Avatar name={displayName(user)} src={user.avatarUrl} size="sm" />
                 <span className="truncate font-medium text-foreground">{displayName(user)}</span>
                 <ChevronDown
                   className="size-4 shrink-0 text-muted transition-transform group-data-[state=open]:rotate-180"
@@ -82,7 +82,7 @@ export function PublicHeader() {
               </DropdownMenuTrigger>
               <DropdownMenuContent>
                 <DropdownMenuLabel className="flex items-center gap-3">
-                  <Avatar name={displayName(user)} />
+                  <Avatar name={displayName(user)} src={user.avatarUrl} />
                   <span className="min-w-0">
                     <span className="block truncate text-sm font-medium text-foreground">
                       {displayName(user)}
@@ -137,7 +137,7 @@ export function PublicHeader() {
             {user ? (
               <>
                 <div className="flex items-center gap-3 px-1 py-2">
-                  <Avatar name={displayName(user)} />
+                  <Avatar name={displayName(user)} src={user.avatarUrl} />
                   <div className="min-w-0">
                     <p className="truncate text-sm font-medium">{displayName(user)}</p>
                     <p className="truncate text-xs text-muted">{user.email}</p>

@@ -6,6 +6,7 @@ import { verifyAccessToken } from './access-token.js';
 import {
   IS_PUBLIC,
   MFA_ENROLLMENT_ROUTE,
+  MULTIPART_UPLOAD,
   ORIGIN_ONLY,
   REQUIRED_PERMISSIONS,
   type AuthRequest,
@@ -148,7 +149,15 @@ export class CsrfGuard implements CanActivate {
     }
 
     assertTrustedOrigin(request, this.config.webOrigin);
-    assertJson(request);
+    const multipart = this.reflector.getAllAndOverride<boolean>(MULTIPART_UPLOAD, [
+      context.getHandler(),
+      context.getClass(),
+    ]);
+    if (multipart) {
+      assertMultipart(request);
+    } else {
+      assertJson(request);
+    }
     const originOnly = this.reflector.getAllAndOverride<boolean>(ORIGIN_ONLY, [
       context.getHandler(),
       context.getClass(),
@@ -198,6 +207,13 @@ function assertTrustedOrigin(request: Request, webOrigin: string): void {
   }
 
   throw authError(403, 'ORIGIN_REJECTED', 'Request origin is not allowed');
+}
+
+function assertMultipart(request: Request): void {
+  const type = request.header('content-type')?.toLowerCase() ?? '';
+  if (!type.startsWith('multipart/form-data')) {
+    throw authError(415, 'UNSUPPORTED_MEDIA', 'Content-Type must be multipart/form-data');
+  }
 }
 
 function assertJson(request: Request): void {

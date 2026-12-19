@@ -5,6 +5,7 @@ import { AuthorAdminController } from './authors/author-admin.controller.js';
 import { AuthorAdminService } from './authors/author-admin.service.js';
 import { AuthorController } from './authors/author.controller.js';
 import { AuthorService } from './authors/author.service.js';
+import { MediaModule } from './media/media.module.js';
 import { ReaderPreferenceController } from './readers/reader-preference.controller.js';
 import { ReaderPreferenceService } from './readers/reader-preference.service.js';
 import { TopicController } from './topics/topic.controller.js';
@@ -12,7 +13,7 @@ import { TopicService } from './topics/topic.service.js';
 
 /** Topic catalog, reader preferences and author onboarding/administration. */
 @Module({
-  imports: [AppConfigModule, AuthModule],
+  imports: [AppConfigModule, AuthModule, MediaModule],
   controllers: [
     TopicController,
     ReaderPreferenceController,
