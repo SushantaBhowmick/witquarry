@@ -7,15 +7,15 @@ import { AppConfigService } from '../config/app-config.service.js';
 import { PrismaService } from '../database/prisma.service.js';
 import { mediaUrl } from '../media/media-url.js';
 import { toTopicView } from '../topics/topic.service.js';
+import { beforeDraftEdit } from '../editorial/editorial-state.js';
 import {
   ARTICLE_LOCALE,
   draftSnapshot,
   findOwnDraft,
-  latestRevision,
+  loadArticleDetail,
   lockOwnDraft,
   notFound,
   requireWritingAuthor,
-  toArticleDetail,
   touchAssets,
   writeDraftAssociations,
   type ArticleDetail,
@@ -50,11 +50,18 @@ export type RevisionDetail = RevisionSummary & {
 
 const SUMMARY = { id: true, version: true, title: true, wordCount: true, createdAt: true } as const;
 
-type Checkpoint = { created: boolean; revision: RevisionSummary; pruned: number[] };
+export type Checkpoint = { created: boolean; revision: RevisionSummary; pruned: number[] };
+
+/** Revisions that editorial history or the live article depend on are never pruned. */
+const UNREFERENCED = {
+  submissions: { none: {} },
+  publications: { none: {} },
+  publishedLocale: { is: null },
+} as const satisfies Prisma.ArticleRevisionWhereInput;
 
 /**
- * Immutable checkpoints of a draft. Only CHECKPOINT revisions count toward retention, so
- * future submitted or published revisions are never pruned.
+ * Immutable checkpoints of a draft. Retention counts only checkpoints that no submission or
+ * publication references, so editorial history never pushes out an author's save points.
  */
 @Injectable()
 export class ArticleRevisionService {
@@ -64,15 +71,26 @@ export class ArticleRevisionService {
     private readonly config: AppConfigService,
   ) {}
 
-  async list(auth: AuthState, articleId: string): Promise<ResponseEnvelope<RevisionSummary[]>> {
+  async list(auth: AuthState, articleId: string): Promise<ResponseEnvelope<Array<RevisionSummary & { kept: boolean }>>> {
     const author = await requireWritingAuthor(this.prisma.client, auth);
     const draft = await findOwnDraft(this.prisma.client, author.id, articleId);
     const revisions = await this.prisma.client.articleRevision.findMany({
       where: { localeId: draft.localeId },
       orderBy: { version: 'desc' },
-      select: SUMMARY,
+      select: {
+        ...SUMMARY,
+        _count: { select: { submissions: true, publications: true } },
+        publishedLocale: { select: { id: true } },
+      },
     });
-    return new ResponseEnvelope(revisions, { limit: this.config.articleRevisionLimit });
+    return new ResponseEnvelope(
+      revisions.map(({ _count, publishedLocale, ...revision }) => ({
+        ...revision,
+        // Submitted or published versions are kept permanently and do not count toward the limit.
+        kept: _count.submissions + _count.publications > 0 || publishedLocale !== null,
+      })),
+      { limit: this.config.articleRevisionLimit },
+    );
   }
 
   async detail(auth: AuthState, articleId: string, revisionId: string): Promise<RevisionDetail> {
@@ -178,6 +196,7 @@ export class ArticleRevisionService {
       if (!revision) {
         throw notFound();
       }
+      await beforeDraftEdit(tx, this.audit, draft.locale, { actorId: auth.userId, articleId, requestId });
       const saved = await this.checkpoint(tx, draft, auth.userId, revision.id);
 
       await tx.draftWorkspace.update({
@@ -224,10 +243,10 @@ export class ArticleRevisionService {
       );
     });
     const draft = await findOwnDraft(this.prisma.client, author.id, articleId);
-    return toArticleDetail(draft, await latestRevision(this.prisma.client, draft.localeId));
+    return loadArticleDetail(this.prisma.client, draft);
   }
 
-  private async checkpoint(
+  async checkpoint(
     tx: Prisma.TransactionClient,
     draft: DraftRow,
     userId: string,
@@ -272,12 +291,18 @@ export class ArticleRevisionService {
   }
 
   /**
-   * Keeps the newest checkpoints, always counting `keepId` among them, and returns the removed
-   * version numbers. Images only they used become eligible for cleanup after the grace period.
+   * Keeps the newest unreferenced checkpoints, always counting `keepId` among them, and returns
+   * the removed version numbers. Submitted and published versions are never pruned or counted.
+   * Images only the removed versions used become eligible for cleanup after the grace period.
    */
   private async prune(tx: Prisma.TransactionClient, localeId: string, keepId?: string): Promise<number[]> {
     const stale = await tx.articleRevision.findMany({
-      where: { localeId, kind: 'CHECKPOINT', ...(keepId ? { id: { not: keepId } } : {}) },
+      where: {
+        localeId,
+        kind: 'CHECKPOINT',
+        ...(keepId ? { id: { not: keepId } } : {}),
+        ...UNREFERENCED,
+      },
       orderBy: { version: 'desc' },
       skip: this.config.articleRevisionLimit - (keepId ? 1 : 0),
       select: { id: true, version: true, media: { select: { assetId: true } } },

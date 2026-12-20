@@ -43,15 +43,19 @@ export function ArticleSettings({
   options,
   issues,
   disabled,
+  slugLocked = false,
   onChange,
 }: {
   form: ArticleForm;
   options: TaxonomyOptions | null;
   issues: ReturnType<typeof formIssues>;
   disabled?: boolean;
+  /** The public URL is permanent once an article has been published. */
+  slugLocked?: boolean;
   onChange: (patch: Partial<ArticleForm>) => void;
 }) {
   const t = useTranslations('articleEditor');
+  const editorial = useTranslations('editorial');
   const searchTags = useCallback(
     (q: string) => apiRequest<TaxonomyOption[]>(`/creator/tags${q ? `?q=${encodeURIComponent(q)}` : ''}`),
     [],
@@ -218,7 +222,7 @@ export function ArticleSettings({
           id="slug"
           label={t('slug')}
           action={<Counter value={form.slug} max={ARTICLE_TEXT_LIMITS.slug} />}
-          hint={t('slugHint')}
+          hint={slugLocked ? editorial('slugLocked') : t('slugHint')}
           error={issues.slug ? t('slugInvalid') : undefined}
         >
           <Input
@@ -227,6 +231,7 @@ export function ArticleSettings({
             autoComplete="off"
             spellCheck={false}
             disabled={disabled}
+            readOnly={slugLocked}
             value={form.slug}
             onChange={(event) => onChange({ slug: event.target.value })}
             onBlur={() => {
@@ -241,7 +246,7 @@ export function ArticleSettings({
           type="button"
           variant="secondary"
           size="sm"
-          disabled={disabled || !suggestedSlug || suggestedSlug === form.slug}
+          disabled={disabled || slugLocked || !suggestedSlug || suggestedSlug === form.slug}
           onClick={() => onChange({ slug: suggestedSlug })}
         >
           <Wand2 aria-hidden />

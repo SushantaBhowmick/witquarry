@@ -22,6 +22,11 @@ export type EmailTemplate =
   | { kind: 'author-onboarded'; displayName: string; username: string; link: string }
   | { kind: 'author-suspended' }
   | { kind: 'author-restored'; link: string }
+  | { kind: 'article-changes-requested'; title: string; feedback: string; link: string }
+  | { kind: 'article-rejected'; title: string; feedback: string; link: string }
+  | { kind: 'article-approved'; title: string; feedback: string; link: string }
+  | { kind: 'article-published'; title: string; updated: boolean; link: string }
+  | { kind: 'article-unpublished'; title: string; reason: string; link: string }
   | { kind: 'delivery-test' };
 
 export type EmailKind = EmailTemplate['kind'];

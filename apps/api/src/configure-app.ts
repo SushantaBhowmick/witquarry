@@ -10,8 +10,11 @@ const JSON_BODY_LIMIT = '100kb';
 /** Article drafts carry a full rich-text document; the service enforces the real content limits. */
 const ARTICLE_BODY_LIMIT = '1mb';
 const ARTICLE_ROUTES = '/api/v1/creator/articles';
-/** Every media read needs a session, so no browser or proxy may keep a copy, including error responses. */
-const NO_STORE_ROUTES = ['/api/v1/auth', '/api/v1/creator', '/api/v1/media'];
+/**
+ * Private responses: every media read needs a session, and admin responses carry unpublished
+ * drafts and staff notes, so no browser or proxy may keep a copy, including error responses.
+ */
+const NO_STORE_ROUTES = ['/api/v1/auth', '/api/v1/creator', '/api/v1/media', '/api/v1/admin'];
 
 type ExpressLike = {
   set(setting: string, value: unknown): void;

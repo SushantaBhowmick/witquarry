@@ -69,15 +69,14 @@ const nextConfig: NextConfig = {
     ];
   },
   async headers() {
+    const privateHeaders = [
+      { key: "Cache-Control", value: "private, no-store" },
+      { key: "X-Robots-Tag", value: "noindex, nofollow" },
+    ];
+    // Drafts, previews, submissions and review notes: never cached or indexed.
     return [
-      {
-        // Private drafts and previews: never cached or indexed.
-        source: "/:locale/creator/articles/:path*",
-        headers: [
-          { key: "Cache-Control", value: "private, no-store" },
-          { key: "X-Robots-Tag", value: "noindex, nofollow" },
-        ],
-      },
+      { source: "/:locale/creator/:path*", headers: privateHeaders },
+      { source: "/:locale/admin/:path*", headers: privateHeaders },
     ];
   },
   async redirects() {

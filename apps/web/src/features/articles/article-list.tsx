@@ -6,9 +6,9 @@ import { useFormatter, useTranslations } from 'next-intl';
 import { toast } from 'sonner';
 import { Link } from '@/i18n/navigation';
 import { apiRequest } from '@/lib/api/client';
-import type { ArticleListMeta, ArticleSummary } from '@/lib/api/types';
+import { ARTICLE_BUCKETS, type ArticleBucket, type ArticleListMeta, type ArticleSummary } from '@/lib/api/types';
 import { cn } from '@/lib/utils';
-import { Badge } from '@/components/ui/badge';
+import { ArticleStatusBadges } from '@/features/editorial/status-badges';
 import { Button } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/dialog';
 import { EmptyState } from '@/components/ui/empty-state';
@@ -22,8 +22,16 @@ import { Pager } from '@/features/admin/taxonomy-controls';
 
 const PAGE_SIZE = 12;
 
-type Status = 'draft' | 'archived';
 type Sort = 'updated' | 'created' | 'title';
+
+/** Archiving is refused while an article is in review, approved or live. */
+function canArchive(article: ArticleSummary): boolean {
+  return (
+    article.publication !== 'PUBLISHED' &&
+    article.workflowState !== 'IN_REVIEW' &&
+    article.workflowState !== 'APPROVED'
+  );
+}
 
 export function ArticleList() {
   const t = useTranslations('articles');
@@ -35,7 +43,7 @@ export function ArticleList() {
   const { author } = useAuthorProfile();
   const [search, setSearch] = useState('');
   const [q, setQ] = useState('');
-  const [status, setStatus] = useState<Status>('draft');
+  const [status, setStatus] = useState<ArticleBucket>('all');
   const [sort, setSort] = useState<Sort>('updated');
   const [page, setPage] = useState(1);
   const [result, setResult] = useState<{ data: ArticleSummary[]; meta: ArticleListMeta } | null>(null);
@@ -127,7 +135,7 @@ export function ArticleList() {
       />
 
       <div className="mb-4 flex flex-wrap gap-2" role="tablist" aria-label={t('statusFilter')}>
-        {(['draft', 'archived'] as const).map((value) => (
+        {ARTICLE_BUCKETS.map((value) => (
           <button
             key={value}
             type="button"
@@ -146,9 +154,7 @@ export function ArticleList() {
           >
             {t(`statuses.${value}`)}
             {result ? (
-              <span className="tabular-nums text-xs">
-                {value === 'draft' ? result.meta.drafts : result.meta.archived}
-              </span>
+              <span className="tabular-nums text-xs">{result.meta.counts[value]}</span>
             ) : null}
           </button>
         ))}
@@ -193,10 +199,18 @@ export function ArticleList() {
       ) : result.data.length === 0 ? (
         <EmptyState
           icon={FileText}
-          title={filtered ? t('emptyFiltered') : status === 'archived' ? t('emptyArchived') : t('emptyTitle')}
-          description={filtered || status === 'archived' ? undefined : t('emptyBody')}
+          title={
+            filtered
+              ? t('emptyFiltered')
+              : status === 'archived'
+                ? t('emptyArchived')
+                : status === 'all'
+                  ? t('emptyTitle')
+                  : t('emptyBucket')
+          }
+          description={filtered || status !== 'all' ? undefined : t('emptyBody')}
           action={
-            filtered || status === 'archived' ? undefined : (
+            filtered || status !== 'all' ? undefined : (
               <Button asChild>
                 <Link href="/creator/articles/new">
                   <Plus aria-hidden />
@@ -231,9 +245,12 @@ export function ArticleList() {
                   </p>
                   {article.subtitle ? <p className="truncate text-sm text-muted">{article.subtitle}</p> : null}
                   <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
-                    <Badge tone={article.archivedAt ? 'neutral' : 'primary'}>
-                      {article.archivedAt ? t('statuses.archived') : t('statuses.draft')}
-                    </Badge>
+                    <ArticleStatusBadges
+                      state={article.workflowState}
+                      publication={article.publication}
+                      hasUnpublishedChanges={article.hasUnpublishedChanges}
+                      archived={article.archivedAt !== null}
+                    />
                     <span>{editor(`contentTypes.${article.contentType}`)}</span>
                     <span>{editor('words', { count: article.wordCount })}</span>
                     <span>
@@ -269,7 +286,7 @@ export function ArticleList() {
                       <ArchiveRestore aria-hidden />
                       {t('restore')}
                     </Button>
-                  ) : (
+                  ) : canArchive(article) ? (
                     <Button
                       variant="ghost"
                       size="sm"
@@ -279,7 +296,7 @@ export function ArticleList() {
                       <Archive aria-hidden />
                       {t('archive')}
                     </Button>
-                  )}
+                  ) : null}
                 </div>
               </li>
             ))}

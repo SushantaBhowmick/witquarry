@@ -192,9 +192,26 @@ export type ArticleSummary = {
   archivedAt: string | null;
   createdAt: string;
   updatedAt: string;
+  workflowState: WorkflowState;
+  publication: PublicationStatus;
+  publishedAt: string | null;
+  hasUnpublishedChanges: boolean;
 };
 
-export type ArticleListMeta = PageMeta & { drafts: number; archived: number };
+export const ARTICLE_BUCKETS = [
+  'all',
+  'draft',
+  'in_review',
+  'changes_requested',
+  'approved',
+  'rejected',
+  'published',
+  'unpublished',
+  'archived',
+] as const;
+export type ArticleBucket = (typeof ARTICLE_BUCKETS)[number];
+
+export type ArticleListMeta = PageMeta & { counts: Record<ArticleBucket, number> };
 
 export type RevisionSummary = {
   id: string;
@@ -202,6 +219,168 @@ export type RevisionSummary = {
   title: string;
   wordCount: number;
   createdAt: string;
+  /** Submitted or published versions are kept permanently. */
+  kept?: boolean;
+};
+
+// ─── Editorial review & publishing ─────────────────────────────────────
+
+export type WorkflowState = 'DRAFT' | 'IN_REVIEW' | 'CHANGES_REQUESTED' | 'APPROVED' | 'REJECTED';
+export const SUBMISSION_STATUSES = [
+  'IN_REVIEW',
+  'CHANGES_REQUESTED',
+  'REJECTED',
+  'APPROVED',
+  'PUBLISHED',
+  'WITHDRAWN',
+  'SUPERSEDED',
+] as const;
+export type SubmissionStatus = (typeof SUBMISSION_STATUSES)[number];
+export type DecisionKind = 'CHANGES_REQUESTED' | 'APPROVED' | 'REJECTED';
+export type PublicationStatus = 'NOT_PUBLISHED' | 'PUBLISHED' | 'UNPUBLISHED';
+export type FieldProblem = { field: string; codes: string[] };
+
+export type EditorialSummary = {
+  state: WorkflowState;
+  submission: {
+    id: string;
+    number: number;
+    status: SubmissionStatus;
+    version: number;
+    submittedAt: string;
+    resolvedAt: string | null;
+    decision: { kind: DecisionKind; feedback: string; createdAt: string } | null;
+  } | null;
+  publication: {
+    status: PublicationStatus;
+    firstPublishedAt: string | null;
+    publishedAt: string | null;
+    publishedVersion: number | null;
+    slugLocked: boolean;
+    hasUnpublishedChanges: boolean;
+  };
+};
+
+export type SubmissionReadiness = {
+  ready: boolean;
+  problems: FieldProblem[];
+  rules: { titleMin: number; subtitleMin: number; minWords: number; minTopics: number; minSources: number };
+};
+
+export type AuthorEditorialHistory = {
+  submissions: Array<{
+    id: string;
+    number: number;
+    status: SubmissionStatus;
+    version: number;
+    submittedAt: string;
+    resolvedAt: string | null;
+    decision: { kind: DecisionKind; feedback: string; createdAt: string } | null;
+  }>;
+  publications: Array<{ id: string; action: 'PUBLISHED' | 'UNPUBLISHED'; version: number; reason: string; createdAt: string }>;
+};
+
+export type QueueAuthor = { id: string; displayName: string; username: string; avatarUrl: string | null };
+
+export type EditorialQueueRow = {
+  id: string;
+  number: number;
+  status: SubmissionStatus;
+  submittedAt: string;
+  resolvedAt: string | null;
+  articleId: string;
+  revisionId: string;
+  version: number;
+  title: string;
+  wordCount: number;
+  category: string | null;
+  author: QueueAuthor;
+  publication: PublicationStatus;
+  decidedAt: string | null;
+};
+
+export type QueueStatusFilter = 'active' | 'all' | SubmissionStatus;
+export type EditorialQueueMeta = PageMeta & { counts: Record<QueueStatusFilter, number> };
+
+export type StaffDecision = {
+  kind: DecisionKind;
+  feedback: string;
+  internalNote: string;
+  selfApproval: boolean;
+  selfApprovalReason: string | null;
+  reviewerName: string | null;
+  createdAt: string;
+};
+
+export type TaxonomyItem = { id: string; slug: string; name: string; isActive: boolean };
+
+export type SubmissionHistoryItem = {
+  id: string;
+  number: number;
+  status: SubmissionStatus;
+  version: number;
+  submittedAt: string;
+  resolvedAt: string | null;
+  decision: StaffDecision | null;
+};
+
+export type PublicationHistoryItem = {
+  id: string;
+  action: 'PUBLISHED' | 'UNPUBLISHED';
+  version: number;
+  reason: string;
+  actorName: string | null;
+  createdAt: string;
+};
+
+export type SubmissionDetail = {
+  id: string;
+  number: number;
+  status: SubmissionStatus;
+  submittedAt: string;
+  resolvedAt: string | null;
+  ownArticle: boolean;
+  article: {
+    id: string;
+    contentType: ArticleContentType;
+    workflowState: WorkflowState;
+    slug: string | null;
+    publication: PublicationStatus;
+    publishedVersion: number | null;
+    publishedRevisionId: string | null;
+    firstPublishedAt: string | null;
+    publishedAt: string | null;
+  };
+  author: QueueAuthor & { status: string };
+  revision: {
+    id: string;
+    version: number;
+    createdAt: string;
+    title: string;
+    subtitle: string;
+    slug: string | null;
+    content: RichTextNode;
+    cover: { url: string; alt: string; credit: string } | null;
+    category: TaxonomyItem | null;
+    topics: TaxonomyItem[];
+    tags: TaxonomyItem[];
+    seoTitle: string;
+    seoDescription: string;
+    sources: ArticleSource[];
+    wordCount: number;
+    readingMinutes: number;
+  };
+  publishProblems: FieldProblem[];
+  decision: StaffDecision | null;
+  submissions: SubmissionHistoryItem[];
+  publications: PublicationHistoryItem[];
+};
+
+export type EditorialHistory = {
+  articleId: string;
+  submissions: SubmissionHistoryItem[];
+  publications: PublicationHistoryItem[];
+  events: Array<{ id: string; action: string; actorName: string | null; createdAt: string }>;
 };
 
 export type RevisionCheckpoint = {
@@ -241,6 +420,7 @@ export type ArticleDetail = {
   taxonomy: { category: TaxonomyRef | null; topics: TaxonomyRef[]; tags: TaxonomyRef[] };
   latestRevision: { id: string; version: number; createdAt: string } | null;
   changedSinceRevision: boolean;
+  editorial: EditorialSummary;
 };
 
 export type DraftSaveResult = {

@@ -210,7 +210,11 @@ export class AuthorAdminService {
         );
       }
 
-      const next: AuthorStatus = input.suspended ? 'SUSPENDED' : 'DRAFT_ONLY';
+      // A restored author whose articles are still published stays publicly active.
+      const live = input.suspended
+        ? 0
+        : await tx.articleLocale.count({ where: { publishedRevisionId: { not: null }, article: { authorId: id } } });
+      const next: AuthorStatus = input.suspended ? 'SUSPENDED' : live > 0 ? 'ACTIVE' : 'DRAFT_ONLY';
       await tx.authorProfile.update({ where: { id }, data: { status: next } });
       if (input.suspended) {
         await revokeAuthorRole(tx, author.userId);

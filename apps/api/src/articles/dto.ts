@@ -139,7 +139,19 @@ export class LockVersionDto {
   lockVersion!: number;
 }
 
-export const ARTICLE_LIST_STATUSES = ['draft', 'archived'] as const;
+/** `all` is every article that is not archived. */
+export const ARTICLE_LIST_STATUSES = [
+  'all',
+  'draft',
+  'in_review',
+  'changes_requested',
+  'approved',
+  'rejected',
+  'published',
+  'unpublished',
+  'archived',
+] as const;
+export type ArticleListStatus = (typeof ARTICLE_LIST_STATUSES)[number];
 export const ARTICLE_LIST_SORTS = ['updated', 'created', 'title'] as const;
 
 export class ArticleListQueryDto {
@@ -150,7 +162,7 @@ export class ArticleListQueryDto {
 
   @IsOptional()
   @IsIn(ARTICLE_LIST_STATUSES)
-  status?: (typeof ARTICLE_LIST_STATUSES)[number];
+  status?: ArticleListStatus;
 
   @IsOptional()
   @IsIn(ARTICLE_LIST_SORTS)

@@ -4,6 +4,7 @@ import { useEffect, type ReactNode } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
 import { usePathname, useRouter } from '@/i18n/navigation';
 import { useAuth } from '@/lib/auth/provider';
+import { withReturnTo } from '@/lib/auth/return-to';
 import { isStaff } from '@/lib/auth/types';
 import { ErrorState } from '@/components/ui/error-state';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -26,16 +27,18 @@ export function RequireAuth({
     if (auth.status === 'loading') {
       return;
     }
+    // The query is part of the destination (for example queue filters); the next step sanitizes it.
+    const here = `/${locale}${pathname}${window.location.search}`;
     if (auth.status === 'anonymous' || auth.status === 'expired') {
-      router.replace(`/login?returnTo=${encodeURIComponent(`/${locale}${pathname}`)}`);
+      router.replace(withReturnTo('/login', here));
       return;
     }
     if (auth.status === 'mfa_required') {
-      router.replace('/mfa/verify');
+      router.replace(withReturnTo('/mfa/verify', here));
       return;
     }
     if (auth.status === 'mfa_enrollment_required') {
-      router.replace('/mfa/enroll');
+      router.replace(withReturnTo('/mfa/enroll', here));
     }
   }, [auth.status, locale, pathname, router]);
 

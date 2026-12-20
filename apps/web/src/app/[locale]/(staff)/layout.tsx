@@ -1,6 +1,6 @@
 'use client';
 
-import { FolderTree, Shapes, ShieldCheck, Tags, UsersRound } from 'lucide-react';
+import { FolderTree, Inbox, Shapes, ShieldCheck, Tags, UsersRound } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { useTranslations } from 'next-intl';
 import { AppShell, type ShellLink } from '@/components/layouts/app-shell';
@@ -13,6 +13,9 @@ export default function StaffLayout({ children }: { children: ReactNode }) {
   const t = useTranslations('nav');
   const { user } = useAuth();
   const links: ShellLink[] = [{ href: '/admin', label: t('admin'), icon: ShieldCheck }];
+  if (hasPermission(user, 'editorial.queue.read')) {
+    links.push({ href: '/admin/editorial', label: t('editorial'), icon: Inbox });
+  }
   if (hasPermission(user, 'author.read')) {
     links.push({ href: '/admin/authors', label: t('authors'), icon: UsersRound });
   }

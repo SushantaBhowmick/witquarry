@@ -2,11 +2,13 @@
 
 import { KeyRound, ShieldCheck, Smartphone } from 'lucide-react';
 import QRCode from 'qrcode';
+import { useSearchParams } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
 import { Link, useRouter } from '@/i18n/navigation';
 import { apiRequest } from '@/lib/api/client';
 import { landingPath, splitLocalePath } from '@/lib/auth/landing';
+import { withReturnTo } from '@/lib/auth/return-to';
 import { useAuth } from '@/lib/auth/provider';
 import type { PublicUser } from '@/lib/api/types';
 import { Alert } from '@/components/ui/alert';
@@ -24,6 +26,7 @@ export function MfaVerifyForm() {
   const auth = useAuth();
   const router = useRouter();
   const locale = useLocale();
+  const returnTo = useSearchParams().get('returnTo');
   const messageFor = useApiErrorMessage();
   const [code, setCode] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -44,7 +47,7 @@ export function MfaVerifyForm() {
       });
       auth.clearChallenge();
       await auth.refresh();
-      const target = splitLocalePath(await landingPath(null, locale));
+      const target = splitLocalePath(await landingPath(returnTo, locale));
       router.replace(target.pathname, { locale: target.locale });
     } catch (err) {
       setError(messageFor(err));
@@ -77,7 +80,7 @@ export function MfaVerifyForm() {
         </Button>
       </form>
       <AuthFooter>
-        <Link href="/mfa/recovery" className="font-medium text-primary hover:underline">
+        <Link href={withReturnTo('/mfa/recovery', returnTo)} className="font-medium text-primary hover:underline">
           {t('mfaRecoveryLink')}
         </Link>
       </AuthFooter>
@@ -90,6 +93,7 @@ export function MfaRecoveryForm() {
   const auth = useAuth();
   const router = useRouter();
   const locale = useLocale();
+  const returnTo = useSearchParams().get('returnTo');
   const messageFor = useApiErrorMessage();
   const [recoveryCode, setRecoveryCode] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -110,7 +114,7 @@ export function MfaRecoveryForm() {
       });
       auth.clearChallenge();
       await auth.refresh();
-      const target = splitLocalePath(await landingPath(null, locale));
+      const target = splitLocalePath(await landingPath(returnTo, locale));
       router.replace(target.pathname, { locale: target.locale });
     } catch (err) {
       setError(messageFor(err));
@@ -140,7 +144,7 @@ export function MfaRecoveryForm() {
         </Button>
       </form>
       <AuthFooter>
-        <Link href="/mfa/verify" className="font-medium text-primary hover:underline">
+        <Link href={withReturnTo('/mfa/verify', returnTo)} className="font-medium text-primary hover:underline">
           {t('mfaVerifyTitle')}
         </Link>
       </AuthFooter>
@@ -152,7 +156,10 @@ export function MfaEnrollForm() {
   const t = useTranslations('auth');
   const auth = useAuth();
   const router = useRouter();
+  const locale = useLocale();
+  const returnTo = useSearchParams().get('returnTo');
   const messageFor = useApiErrorMessage();
+  const [leaving, setLeaving] = useState(false);
   const [challengeId, setChallengeId] = useState<string | null>(null);
   const [secret, setSecret] = useState<string | null>(null);
   const [qr, setQr] = useState<string | null>(null);
@@ -233,7 +240,16 @@ export function MfaEnrollForm() {
             </li>
           ))}
         </ul>
-        <Button size="lg" className="mt-6 w-full" onClick={() => router.replace('/me')}>
+        <Button
+          size="lg"
+          className="mt-6 w-full"
+          loading={leaving}
+          onClick={async () => {
+            setLeaving(true);
+            const target = splitLocalePath(await landingPath(returnTo, locale));
+            router.replace(target.pathname, { locale: target.locale });
+          }}
+        >
           {t('mfaRecoveryDone')}
         </Button>
       </div>

@@ -151,15 +151,23 @@ export class MediaService {
         mimeType: true,
         authorAvatars: { select: { id: true }, take: 1 },
         categoryImages: { select: { id: true }, take: 1 },
+        // Only images inside a version that was submitted for review, never other drafts.
+        revisionUses: {
+          where: { revision: { submissions: { some: {} } } },
+          select: { revisionId: true },
+          take: 1,
+        },
       },
     });
     const allowed =
       asset !== null &&
       asset.status === 'READY' &&
       (asset.ownerId === auth.userId ||
-        (asset.authorAvatars.length > 0 && auth.permissions.has('author.read')) ||
+        (asset.authorAvatars.length > 0 &&
+          (auth.permissions.has('author.read') || auth.permissions.has('editorial.queue.read'))) ||
         ((asset.categoryImages.length > 0 || asset.purpose === 'CATEGORY_IMAGE') &&
-          auth.permissions.has('category.manage')));
+          auth.permissions.has('category.manage')) ||
+        (asset.revisionUses.length > 0 && auth.permissions.has('article.review')));
     if (!asset || !allowed) {
       throw notFound();
     }

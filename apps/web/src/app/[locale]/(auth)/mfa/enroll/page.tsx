@@ -1,7 +1,12 @@
+import { Suspense } from 'react';
 import { MfaEnrollForm } from '@/features/auth/mfa-forms';
 
 export const instant = false;
 
 export default function MfaEnrollPage() {
-  return <MfaEnrollForm />;
+  return (
+    <Suspense>
+      <MfaEnrollForm />
+    </Suspense>
+  );
 }

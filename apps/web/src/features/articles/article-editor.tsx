@@ -18,7 +18,8 @@ import { useFormatter, useLocale, useTranslations } from 'next-intl';
 import { toast } from 'sonner';
 import { Link } from '@/i18n/navigation';
 import { apiRequest } from '@/lib/api/client';
-import type { ArticleDetail, RevisionCheckpoint, RevisionSummary } from '@/lib/api/types';
+import { isApiError } from '@/lib/api/errors';
+import type { ArticleDetail, EditorialSummary, RevisionCheckpoint, RevisionSummary } from '@/lib/api/types';
 import { cn } from '@/lib/utils';
 import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
@@ -41,10 +42,24 @@ import {
 } from './article-form';
 import { ArticleSettings, type TaxonomyOptions } from './article-settings';
 import { RichTextEditor } from './editor/rich-text-editor';
+import { canSubmit, EditorialNotice, SubmitButton, SubmitDialog } from './editorial-panel';
 import { RevisionHistory } from './revision-history';
 import { useDraftAutosave, type SaveStatus } from './use-draft-autosave';
 
 type Loaded = { detail: ArticleDetail | null };
+
+const NEW_ARTICLE_EDITORIAL: EditorialSummary = {
+  state: 'DRAFT',
+  submission: null,
+  publication: {
+    status: 'NOT_PUBLISHED',
+    firstPublishedAt: null,
+    publishedAt: null,
+    publishedVersion: null,
+    slugLocked: false,
+    hasUnpublishedChanges: false,
+  },
+};
 
 /** Loads the author and (for existing articles) the draft, then hands off to the workspace. */
 export function ArticleEditor({ articleId }: { articleId?: string }) {
@@ -144,6 +159,23 @@ function ArticleWorkspace({ detail }: { detail: ArticleDetail | null }) {
   const [options, setOptions] = useState<TaxonomyOptions | null>(null);
   const [optionsFailed, setOptionsFailed] = useState(false);
   const [busy, setBusy] = useState<'save' | 'reload' | 'overwrite' | 'unarchive' | null>(null);
+  const [editorial, setEditorial] = useState<EditorialSummary>(detail?.editorial ?? NEW_ARTICLE_EDITORIAL);
+  const [submitOpen, setSubmitOpen] = useState(false);
+  const editorialRef = useRef(editorial);
+  useEffect(() => {
+    editorialRef.current = editorial;
+  }, [editorial]);
+
+  const refreshEditorial = useCallback(async () => {
+    if (!articleId) {
+      return;
+    }
+    try {
+      setEditorial((await apiRequest<ArticleDetail>(`/creator/articles/${articleId}`)).editorial);
+    } catch {
+      // The notice catches up on the next load.
+    }
+  }, [articleId]);
 
   const issues = formIssues(form);
   const autosave = useDraftAutosave(
@@ -160,10 +192,25 @@ function ArticleWorkspace({ detail }: { detail: ArticleDetail | null }) {
         setChangedSinceRevision(created.changedSinceRevision);
         window.history.replaceState(null, '', `/${locale}/creator/articles/${created.id}`);
       },
-      onSaved: (result) => setChangedSinceRevision(result.changedSinceRevision),
+      onSaved: (result) => {
+        setChangedSinceRevision(result.changedSinceRevision);
+        // The first edit after approval withdraws it on the server; show that straight away.
+        if (editorialRef.current.state === 'APPROVED' || editorialRef.current.publication.status === 'PUBLISHED') {
+          void refreshEditorial();
+        }
+      },
     },
   );
   const { status, markChanged, isDirty } = autosave;
+
+  // A save refused because the article went into review elsewhere: show why editing stopped.
+  const saveErrorCode = isApiError(autosave.error) ? autosave.error.code : null;
+  useEffect(() => {
+    if (saveErrorCode === 'ARTICLE_IN_REVIEW') {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- server state changed outside this tab
+      void refreshEditorial();
+    }
+  }, [saveErrorCode, refreshEditorial]);
 
   const loadOptions = useCallback(async () => {
     setOptionsFailed(false);
@@ -216,6 +263,7 @@ function ArticleWorkspace({ detail }: { detail: ArticleDetail | null }) {
     setLatestVersion(next.latestRevision?.version ?? null);
     setChangedSinceRevision(next.changedSinceRevision);
     setArchived(Boolean(next.archivedAt));
+    setEditorial(next.editorial);
   }
 
   async function saveVersion() {
@@ -330,7 +378,7 @@ function ArticleWorkspace({ detail }: { detail: ArticleDetail | null }) {
     const onKey = (event: KeyboardEvent) => {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 's') {
         event.preventDefault();
-        if (!archived) {
+        if (!archived && editorial.state !== 'IN_REVIEW') {
           void saveVersionRef.current();
         }
       }
@@ -359,9 +407,9 @@ function ArticleWorkspace({ detail }: { detail: ArticleDetail | null }) {
       window.removeEventListener('keydown', onKey);
       document.removeEventListener('click', onClick, true);
     };
-  }, [archived, isDirty, t]);
+  }, [archived, editorial.state, isDirty, t]);
 
-  const disabled = archived;
+  const disabled = archived || editorial.state === 'IN_REVIEW';
   const minutes = readingMinutes(wordCount);
 
   return (
@@ -406,8 +454,14 @@ function ArticleWorkspace({ detail }: { detail: ArticleDetail | null }) {
             onClick={() => void saveVersion()}
           >
             <Save aria-hidden />
-            {t('saveVersion')}
+            <span className="hidden sm:inline">{t('saveVersion')}</span>
           </Button>
+          {articleId && !archived && canSubmit(editorial) ? (
+            <SubmitButton
+              disabled={status === 'conflict' || status === 'invalid'}
+              onClick={() => setSubmitOpen(true)}
+            />
+          ) : null}
           <Button
             type="button"
             variant="ghost"
@@ -439,6 +493,9 @@ function ArticleWorkspace({ detail }: { detail: ArticleDetail | null }) {
                   {t('unarchive')}
                 </Button>
               </Alert>
+            ) : null}
+            {articleId ? (
+              <EditorialNotice articleId={articleId} editorial={editorial} archived={archived} onChange={setEditorial} />
             ) : null}
             <AutoTextarea
               aria-label={t('titleLabel')}
@@ -497,7 +554,14 @@ function ArticleWorkspace({ detail }: { detail: ArticleDetail | null }) {
                 </Alert>
               </div>
             ) : null}
-            <ArticleSettings form={form} options={options} issues={issues} disabled={disabled} onChange={update} />
+            <ArticleSettings
+              form={form}
+              options={options}
+              issues={issues}
+              disabled={disabled}
+              slugLocked={editorial.publication.slugLocked}
+              onChange={update}
+            />
           </aside>
         ) : null}
       </div>
@@ -511,6 +575,17 @@ function ArticleWorkspace({ detail }: { detail: ArticleDetail | null }) {
           onRestore={restoreRevision}
         />
       ) : null}
+
+      <SubmitDialog
+        open={submitOpen}
+        onOpenChange={setSubmitOpen}
+        runVersioned={autosave.runVersioned}
+        onSubmitted={(next) => {
+          setEditorial(next.editorial);
+          setLatestVersion(next.latestRevision?.version ?? null);
+          setChangedSinceRevision(next.changedSinceRevision);
+        }}
+      />
 
       <Dialog
         open={conflictOpen}
@@ -614,10 +689,19 @@ function AutoTextarea({
   const ref = useRef<HTMLTextAreaElement>(null);
   useEffect(() => {
     const element = ref.current;
-    if (element) {
+    if (!element) {
+      return;
+    }
+    const fit = () => {
       element.style.height = 'auto';
       element.style.height = `${element.scrollHeight}px`;
-    }
+    };
+    fit();
+    // Line wrapping changes once the serif web font loads and whenever the column resizes.
+    void document.fonts?.ready.then(fit);
+    const observer = new ResizeObserver(fit);
+    observer.observe(element.parentElement ?? element);
+    return () => observer.disconnect();
   }, [value]);
   return (
     <textarea

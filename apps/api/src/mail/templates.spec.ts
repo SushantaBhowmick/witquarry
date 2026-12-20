@@ -53,6 +53,12 @@ describe('email templates', () => {
       { kind: 'author-onboarded', displayName: 'Mira Stone', username: 'mira-stone', link },
       { kind: 'author-suspended' },
       { kind: 'author-restored', link },
+      { kind: 'article-changes-requested', title: 'Tides', feedback: 'Add a source.', link },
+      { kind: 'article-rejected', title: 'Tides', feedback: 'Out of scope.', link },
+      { kind: 'article-approved', title: 'Tides', feedback: '', link },
+      { kind: 'article-published', title: 'Tides', updated: false, link },
+      { kind: 'article-published', title: 'Tides', updated: true, link },
+      { kind: 'article-unpublished', title: 'Tides', reason: 'Source retracted.', link },
       { kind: 'delivery-test' },
     ];
 
@@ -78,6 +84,21 @@ describe('email templates', () => {
       { email: 'a@example.com', fullName: null },
     );
     expect(email.text.match(/https?:\/\/\S+/)?.[0]).toBe(link);
+  });
+
+  it('escapes article titles and editor feedback', () => {
+    const email = renderEmail(
+      {
+        kind: 'article-changes-requested',
+        title: '<img src=x onerror=alert(1)>',
+        feedback: '<script>alert(1)</script>',
+        link: `${origin}/en/creator/articles/1`,
+      },
+      { email: 'a@example.com', fullName: null },
+    );
+    expect(email.html).not.toContain('<img src=x');
+    expect(email.html).not.toContain('<script>');
+    expect(email.html).toContain('&lt;script&gt;');
   });
 
   it('refuses non-http action links', () => {

@@ -17,6 +17,7 @@ const ROLE_LABELS: Record<string, string> = {
   MEMBER: 'Member',
   AUTHOR: 'Author',
   EDITOR: 'Editor',
+  PUBLISHER: 'Publisher',
   TRANSLATOR: 'Translator',
   MARKETING: 'Marketing',
   FINANCE: 'Finance',
@@ -220,6 +221,78 @@ const en: EmailCopy = {
           ],
           action: { label: 'Open creator workspace', url: template.link },
           tone: 'success',
+        };
+      case 'article-changes-requested':
+        return {
+          subject: `Changes requested: ${template.title}`,
+          preheader: 'An editor reviewed your article and asked for changes.',
+          eyebrow: 'Editorial review',
+          heading: 'Your article needs a few changes',
+          paragraphs: [
+            `An editor reviewed “${template.title}” and asked for changes before it can be approved.`,
+            'Open the article to read the feedback, update your draft and submit it again.',
+          ],
+          action: { label: 'Open article', url: template.link },
+          note: `Editor feedback: ${template.feedback}`,
+          tone: 'neutral',
+        };
+      case 'article-rejected':
+        return {
+          subject: `Not accepted: ${template.title}`,
+          preheader: 'An editor reviewed your article and did not accept it.',
+          eyebrow: 'Editorial review',
+          heading: 'Your article was not accepted',
+          paragraphs: [
+            `An editor reviewed “${template.title}” and decided not to accept this submission.`,
+            'Your draft and its history are kept. You can revise it and submit it again, and your author access is unchanged.',
+          ],
+          action: { label: 'Open article', url: template.link },
+          note: `Editor feedback: ${template.feedback}`,
+          tone: 'alert',
+        };
+      case 'article-approved':
+        return {
+          subject: `Approved: ${template.title}`,
+          preheader: 'Your article was approved and is waiting to be published.',
+          eyebrow: 'Editorial review',
+          heading: 'Your article was approved',
+          paragraphs: [
+            `“${template.title}” was approved by an editor. It will appear on Witquarry once it is published.`,
+            'Editing the draft now withdraws the approval, so the article would need another review.',
+          ],
+          action: { label: 'Open article', url: template.link },
+          ...(template.feedback ? { note: `Editor feedback: ${template.feedback}` } : {}),
+          tone: 'success',
+        };
+      case 'article-published':
+        return {
+          subject: template.updated ? `Update published: ${template.title}` : `Published: ${template.title}`,
+          preheader: template.updated
+            ? 'The new version of your article is now live.'
+            : 'Your article is now live on Witquarry.',
+          eyebrow: 'Publishing',
+          heading: template.updated ? 'Your update is live' : 'Your article is published',
+          paragraphs: [
+            template.updated
+              ? `The approved update to “${template.title}” replaced the previous published version.`
+              : `“${template.title}” is now published on Witquarry.`,
+          ],
+          action: { label: 'Open article', url: template.link },
+          tone: 'success',
+        };
+      case 'article-unpublished':
+        return {
+          subject: `Unpublished: ${template.title}`,
+          preheader: 'Your article is no longer published.',
+          eyebrow: 'Publishing',
+          heading: 'Your article was unpublished',
+          paragraphs: [
+            `“${template.title}” was unpublished by the Witquarry editorial team and is no longer visible to readers.`,
+            'Your draft and its history are kept. To publish it again, submit it for review.',
+          ],
+          action: { label: 'Open article', url: template.link },
+          note: `Reason: ${template.reason}`,
+          tone: 'alert',
         };
       case 'delivery-test':
         return {

@@ -13,7 +13,7 @@ export const RAW_RESPONSE = 'witquarry:raw-response';
 /** Skip JSON envelope wrapping for downloads, streams, or other raw bodies. */
 export const RawResponse = () => SetMetadata(RAW_RESPONSE, true);
 
-export type ResponseMeta = Record<string, string | number | boolean | null>;
+export type ResponseMeta = Record<string, string | number | boolean | null | Record<string, number>>;
 
 export class ResponseEnvelope<T> {
   constructor(

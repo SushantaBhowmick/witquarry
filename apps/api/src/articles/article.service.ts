@@ -9,27 +9,36 @@ import { MediaService } from '../media/media.service.js';
 import { mediaUrl } from '../media/media-url.js';
 import { listPage } from '../taxonomy/taxonomy-query.js';
 import {
+  beforeDraftEdit,
+  lockArticleLocale,
+  publicationStatus,
+  type PublicationStatus,
+  type WorkflowState,
+} from '../editorial/editorial-state.js';
+import {
   ARTICLE_LOCALE,
   ARTICLE_MEDIA_PURPOSES,
-  assertWritable,
   draftSnapshot,
   findOwnDraft,
   latestRevision,
+  loadArticleDetail,
+  lockOwnDraft,
   mediaIdsOf,
   notFound,
   requireSelectableTaxonomy,
   requireWritingAuthor,
-  toArticleDetail,
   versionConflict,
   writeDraftAssociations,
   type ArticleDetail,
 } from './article-access.js';
 import { normalizeDraft, snapshotHash, type NormalizedDraft } from './article-draft.js';
-import type {
-  ArticleContentType,
-  ArticleListQueryDto,
-  CreateArticleDto,
-  SaveDraftDto,
+import {
+  ARTICLE_LIST_STATUSES,
+  type ArticleContentType,
+  type ArticleListQueryDto,
+  type ArticleListStatus,
+  type CreateArticleDto,
+  type SaveDraftDto,
 } from './dto.js';
 import { readingMinutes, type RichTextDoc } from './rich-text.js';
 
@@ -44,6 +53,10 @@ export type ArticleSummary = {
   archivedAt: Date | null;
   createdAt: Date;
   updatedAt: Date;
+  workflowState: WorkflowState;
+  publication: PublicationStatus;
+  publishedAt: Date | null;
+  hasUnpublishedChanges: boolean;
 };
 
 export type DraftSaveResult = {
@@ -91,21 +104,16 @@ export class ArticleService {
   async list(auth: AuthState, query: ArticleListQueryDto): Promise<ResponseEnvelope<ArticleSummary[]>> {
     const author = await requireWritingAuthor(this.prisma.client, auth);
     const { page, pageSize, search } = listPage({ q: query.q, page: query.page, pageSize: query.pageSize });
-    const archived = query.status === 'archived';
-    const mine = (isArchived: boolean): Prisma.DraftWorkspaceWhereInput => ({
-      locale: {
-        locale: ARTICLE_LOCALE,
-        article: { authorId: author.id, archivedAt: isArchived ? { not: null } : null },
-      },
+    const mine = (bucket: ArticleListStatus): Prisma.DraftWorkspaceWhereInput => ({
+      locale: { AND: [{ locale: ARTICLE_LOCALE, article: { authorId: author.id } }, bucketFilter(bucket)] },
     });
     const where: Prisma.DraftWorkspaceWhereInput = {
-      ...mine(archived),
+      ...mine(query.status ?? 'all'),
       ...(search ? { title: { contains: search, mode: 'insensitive' } } : {}),
     };
-    const [total, drafts, archivedCount, rows] = await Promise.all([
+    const [total, counts, rows] = await Promise.all([
       this.prisma.client.draftWorkspace.count({ where }),
-      this.prisma.client.draftWorkspace.count({ where: mine(false) }),
-      this.prisma.client.draftWorkspace.count({ where: mine(true) }),
+      Promise.all(ARTICLE_LIST_STATUSES.map((bucket) => this.prisma.client.draftWorkspace.count({ where: mine(bucket) }))),
       this.prisma.client.draftWorkspace.findMany({
         where,
         orderBy: LIST_ORDER[query.sort ?? 'updated'],
@@ -118,7 +126,13 @@ export class ArticleService {
           wordCount: true,
           updatedAt: true,
           locale: {
-            select: { article: { select: { id: true, contentType: true, archivedAt: true, createdAt: true } } },
+            select: {
+              workflowState: true,
+              publishedRevisionId: true,
+              firstPublishedAt: true,
+              publishedAt: true,
+              article: { select: { id: true, contentType: true, archivedAt: true, createdAt: true } },
+            },
           },
         },
       }),
@@ -135,15 +149,23 @@ export class ArticleService {
         archivedAt: row.locale.article.archivedAt,
         createdAt: row.locale.article.createdAt,
         updatedAt: row.updatedAt,
+        workflowState: row.locale.workflowState,
+        publication: publicationStatus(row.locale),
+        publishedAt: row.locale.publishedAt,
+        // Publishing never touches the draft, so a later draft save means the draft moved on.
+        hasUnpublishedChanges:
+          row.locale.publishedRevisionId !== null &&
+          row.locale.publishedAt !== null &&
+          row.updatedAt > row.locale.publishedAt,
       })),
-      { page, pageSize, total, drafts, archived: archivedCount },
+      { page, pageSize, total, counts: Object.fromEntries(ARTICLE_LIST_STATUSES.map((bucket, i) => [bucket, counts[i]])) },
     );
   }
 
   async detail(auth: AuthState, id: string): Promise<ArticleDetail> {
     const author = await requireWritingAuthor(this.prisma.client, auth);
     const draft = await findOwnDraft(this.prisma.client, author.id, id);
-    return toArticleDetail(draft, await latestRevision(this.prisma.client, draft.localeId));
+    return loadArticleDetail(this.prisma.client, draft);
   }
 
   /** Creates the article with its first draft. Repeating a creation key returns the same article. */
@@ -201,19 +223,19 @@ export class ArticleService {
    * Replaces the draft only when `lockVersion` still matches (compare-and-swap), so a
    * stale tab can never overwrite newer work. Autosaves never create revisions.
    */
-  async save(auth: AuthState, id: string, input: SaveDraftDto): Promise<DraftSaveResult> {
+  async save(auth: AuthState, id: string, input: SaveDraftDto, requestId?: string | null): Promise<DraftSaveResult> {
     const author = await requireWritingAuthor(this.prisma.client, auth);
     const next = normalizeDraft(input);
     const mediaIds = mediaIdsOf(next.coverAssetId, next.imageIds);
 
     try {
       return await this.prisma.client.$transaction(async (tx) => {
-        const current = await findOwnDraft(tx, author.id, id);
-        assertWritable(current);
-        if (current.lockVersion !== input.lockVersion) {
-          throw versionConflict();
-        }
+        const current = await lockOwnDraft(tx, author.id, id, input.lockVersion);
         const snapshot = draftSnapshot(current);
+        if (current.locale.firstPublishedAt && next.slug !== snapshot.slug) {
+          throw authError(409, 'ARTICLE_SLUG_LOCKED', 'The URL slug cannot change after publication');
+        }
+        await beforeDraftEdit(tx, this.audit, current.locale, { actorId: auth.userId, articleId: id, requestId });
         await requireSelectableTaxonomy(tx, next, snapshot);
         const previousMediaIds = current.media.map((item) => item.assetId);
         await this.requireOwnMedia(tx, auth, mediaIds.filter((assetId) => !previousMediaIds.includes(assetId)));
@@ -262,13 +284,27 @@ export class ArticleService {
     return this.prisma.client.$transaction(async (tx) => {
       const article = await tx.article.findFirst({
         where: { id, authorId: author.id },
-        select: { archivedAt: true },
+        select: { archivedAt: true, locales: { where: { locale: ARTICLE_LOCALE }, select: { id: true } } },
       });
-      if (!article) {
+      if (!article || article.locales.length === 0) {
         throw notFound();
       }
+      const localeId = article.locales[0].id;
+      await lockArticleLocale(tx, localeId);
       if ((article.archivedAt !== null) === archived) {
         return { id, archivedAt: article.archivedAt };
+      }
+      if (archived) {
+        const locale = await tx.articleLocale.findUniqueOrThrow({
+          where: { id: localeId },
+          select: { workflowState: true, publishedRevisionId: true },
+        });
+        if (locale.workflowState === 'IN_REVIEW' || locale.workflowState === 'APPROVED') {
+          throw authError(409, 'ARTICLE_IN_REVIEW', 'Withdraw this article from review before archiving it');
+        }
+        if (locale.publishedRevisionId) {
+          throw authError(409, 'ARTICLE_PUBLISHED', 'A published article must be unpublished before it can be archived');
+        }
       }
       const updated = await tx.article.update({
         where: { id },
@@ -340,6 +376,31 @@ export class ArticleService {
         data: { altText: next.coverAlt || null, credit: next.coverCredit || null },
       });
     }
+  }
+}
+
+/** Dashboard buckets. A published article with a new version in review appears in both. */
+function bucketFilter(bucket: ArticleListStatus): Prisma.ArticleLocaleWhereInput {
+  const active = { article: { archivedAt: null } };
+  switch (bucket) {
+    case 'all':
+      return active;
+    case 'archived':
+      return { article: { archivedAt: { not: null } } };
+    case 'draft':
+      return { ...active, workflowState: 'DRAFT', firstPublishedAt: null };
+    case 'in_review':
+      return { ...active, workflowState: 'IN_REVIEW' };
+    case 'changes_requested':
+      return { ...active, workflowState: 'CHANGES_REQUESTED' };
+    case 'approved':
+      return { ...active, workflowState: 'APPROVED' };
+    case 'rejected':
+      return { ...active, workflowState: 'REJECTED' };
+    case 'published':
+      return { ...active, publishedRevisionId: { not: null } };
+    case 'unpublished':
+      return { ...active, publishedRevisionId: null, firstPublishedAt: { not: null } };
   }
 }
 

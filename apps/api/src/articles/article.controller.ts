@@ -69,8 +69,9 @@ export class ArticleController {
     @CurrentUser() user: AuthState,
     @Param('id', ParseUUIDPipe) id: string,
     @Body() body: SaveDraftDto,
+    @Req() request: AuthRequest,
   ) {
-    return this.articles.save(user, id, body);
+    return this.articles.save(user, id, body, request.requestId);
   }
 
   @Get('articles/:id/preview')

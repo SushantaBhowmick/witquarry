@@ -6,6 +6,7 @@ import { useFormatter, useTranslations } from 'next-intl';
 import { apiRequest } from '@/lib/api/client';
 import type { RevisionDetail, RevisionSummary } from '@/lib/api/types';
 import { cn } from '@/lib/utils';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/dialog';
 import { EmptyState } from '@/components/ui/empty-state';
@@ -128,8 +129,13 @@ export function RevisionHistory({
                     disabled={loadingId !== null}
                     onClick={() => void select(revision)}
                   >
-                    <span className="block text-sm font-medium text-foreground">
+                    <span className="flex items-center gap-1.5 text-sm font-medium text-foreground">
                       {t('versionLabel', { version: revision.version })}
+                      {revision.kept ? (
+                        <Badge tone="primary" title={t('historyKeptHint')}>
+                          {t('historyKept')}
+                        </Badge>
+                      ) : null}
                     </span>
                     <span className="block text-xs text-muted">{when(revision.createdAt)}</span>
                     <span className="block truncate text-xs text-subtle">

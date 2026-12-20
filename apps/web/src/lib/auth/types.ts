@@ -17,6 +17,7 @@ export type AuthState = {
 
 export const STAFF_ROLES = new Set([
   'EDITOR',
+  'PUBLISHER',
   'TRANSLATOR',
   'MARKETING',
   'FINANCE',

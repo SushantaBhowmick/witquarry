@@ -3,6 +3,7 @@ import type { AuthState } from '../auth/auth-state.js';
 import type { DbClient } from '../auth/catalog.js';
 import { authError } from '../auth/http.js';
 import { mediaUrl } from '../media/media-url.js';
+import { loadEditorialSummary, lockArticleLocale, type EditorialSummary } from '../editorial/editorial-state.js';
 import { DEFAULT_CONTENT_LOCALE } from '../topics/catalog.js';
 import { toTopicView } from '../topics/topic.service.js';
 import { snapshotHash, type DraftSnapshot, type DraftSource } from './article-draft.js';
@@ -42,6 +43,10 @@ export const DRAFT_INCLUDE = {
       id: true,
       slug: true,
       locale: true,
+      workflowState: true,
+      publishedRevisionId: true,
+      firstPublishedAt: true,
+      publishedAt: true,
       article: {
         select: { id: true, contentType: true, archivedAt: true, createdAt: true },
       },
@@ -69,7 +74,7 @@ export async function findOwnDraft(db: DbClient, authorId: string, articleId: st
   return draft;
 }
 
-/** Row-locks the draft so checkpoint and restore see a stable lockVersion. */
+/** Row-locks the draft so saves, checkpoints, restores and editorial actions see a stable state. */
 export async function lockOwnDraft(
   tx: Prisma.TransactionClient,
   authorId: string,
@@ -83,7 +88,7 @@ export async function lockOwnDraft(
   if (!locale) {
     throw notFound();
   }
-  await tx.$queryRaw`SELECT 1 FROM draft_workspaces WHERE "localeId" = ${locale.id}::uuid FOR UPDATE`;
+  await lockArticleLocale(tx, locale.id);
   const draft = await findOwnDraft(tx, authorId, articleId);
   assertWritable(draft);
   if (draft.lockVersion !== expectedVersion) {
@@ -167,9 +172,18 @@ export type ArticleDetail = {
   latestRevision: { id: string; version: number; createdAt: Date } | null;
   /** True when the saved draft differs from the newest saved version. */
   changedSinceRevision: boolean;
+  editorial: EditorialSummary;
 };
 
-export function toArticleDetail(draft: DraftRow, latest: LatestRevision | null): ArticleDetail {
+export async function loadArticleDetail(db: DbClient, draft: DraftRow): Promise<ArticleDetail> {
+  const [latest, editorial] = await Promise.all([
+    latestRevision(db, draft.localeId),
+    loadEditorialSummary(db, draft.locale, snapshotHash(draftSnapshot(draft))),
+  ]);
+  return toArticleDetail(draft, latest, editorial);
+}
+
+function toArticleDetail(draft: DraftRow, latest: LatestRevision | null, editorial: EditorialSummary): ArticleDetail {
   const snapshot = draftSnapshot(draft);
   const { contentType, ...fields } = snapshot;
   const category = draft.category;
@@ -202,6 +216,7 @@ export function toArticleDetail(draft: DraftRow, latest: LatestRevision | null):
     },
     latestRevision: latest ? { id: latest.id, version: latest.version, createdAt: latest.createdAt } : null,
     changedSinceRevision: !latest || latest.contentHash !== snapshotHash(snapshot),
+    editorial,
   };
 }
 

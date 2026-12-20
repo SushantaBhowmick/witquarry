@@ -1,3 +1,4 @@
+import { ROLE_KEYS } from '../auth/catalog.js';
 import { HealthService } from './health.service.js';
 import type { AppLogger } from '../common/logging.js';
 import type { PrismaService } from '../database/prisma.service.js';
@@ -12,7 +13,7 @@ describe('HealthService', () => {
 
   it('reports readiness when the database answers', async () => {
     const service = new HealthService(
-      prisma(vi.fn().mockResolvedValue([{ result: 1 }]), 9),
+      prisma(vi.fn().mockResolvedValue([{ result: 1 }]), ROLE_KEYS.length),
       logger(),
     );
     await expect(service.isReady()).resolves.toBe(true);

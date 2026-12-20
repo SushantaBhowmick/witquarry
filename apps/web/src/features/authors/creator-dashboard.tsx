@@ -6,7 +6,7 @@ import { useFormatter, useTranslations } from 'next-intl';
 import { toast } from 'sonner';
 import { Link } from '@/i18n/navigation';
 import { apiRequest } from '@/lib/api/client';
-import type { ArticleListMeta, ArticleSummary, AuthorProfile } from '@/lib/api/types';
+import { ARTICLE_BUCKETS, type ArticleListMeta, type ArticleSummary, type AuthorProfile } from '@/lib/api/types';
 import { useAuth } from '@/lib/auth/provider';
 import { Alert } from '@/components/ui/alert';
 import { Avatar } from '@/components/ui/avatar';
@@ -18,11 +18,13 @@ import { ErrorState } from '@/components/ui/error-state';
 import { PageHeader } from '@/components/ui/page-header';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useApiErrorMessage } from '@/features/auth/use-api-error';
+import { ArticleStatusBadges } from '@/features/editorial/status-badges';
 import { TopicIcon } from '@/features/topics/topic-icon';
 import { AUTHOR_STATUS_TONE } from './author-status';
 import { useAuthorProfile } from './use-author-profile';
 
 const RECENT_ARTICLES = 3;
+const DASHBOARD_BUCKETS = ARTICLE_BUCKETS.filter((bucket) => bucket !== 'all');
 
 function RecentArticles() {
   const t = useTranslations('creator');
@@ -71,20 +73,33 @@ function RecentArticles() {
         />
       ) : (
         <>
-          <p className="mb-3 text-sm text-muted">
-            {t('articleCounts', { drafts: result.meta.drafts, archived: result.meta.archived })}
-          </p>
+          <ul className="mb-3 flex flex-wrap gap-x-4 gap-y-1 text-sm text-muted" aria-label={articles('statusFilter')}>
+            {DASHBOARD_BUCKETS.filter((bucket) => result.meta.counts[bucket] > 0).map((bucket) => (
+              <li key={bucket}>
+                {articles(`statuses.${bucket}`)}{' '}
+                <span className="font-medium tabular-nums text-foreground">{result.meta.counts[bucket]}</span>
+              </li>
+            ))}
+          </ul>
           <ul className="divide-y divide-border">
             {result.data.map((article) => (
-              <li key={article.id} className="flex items-center justify-between gap-3 py-2.5">
+              <li key={article.id} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 py-2.5">
                 <Link
                   href={`/creator/articles/${article.id}`}
-                  className="min-w-0 truncate font-medium text-foreground hover:text-primary"
+                  className="min-w-0 flex-1 truncate font-medium text-foreground hover:text-primary"
                 >
                   {article.title || editor('untitled')}
                 </Link>
-                <span className="shrink-0 text-xs text-muted">
-                  {format.dateTime(new Date(article.updatedAt), { dateStyle: 'medium' })}
+                <span className="flex shrink-0 flex-wrap items-center gap-1.5">
+                  <ArticleStatusBadges
+                    state={article.workflowState}
+                    publication={article.publication}
+                    hasUnpublishedChanges={article.hasUnpublishedChanges}
+                    archived={article.archivedAt !== null}
+                  />
+                  <span className="text-xs text-muted">
+                    {format.dateTime(new Date(article.updatedAt), { dateStyle: 'medium' })}
+                  </span>
                 </span>
               </li>
             ))}

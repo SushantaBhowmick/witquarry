@@ -54,15 +54,43 @@ enum ArticleContentType {
   REVIEW
 }
 
-/// Only DRAFT exists until editorial review and publication are built.
+/// Editorial state of the working copy. Publication is tracked separately on ArticleLocale,
+/// so a published article can have its next version in any of these states.
 enum ArticleWorkflowState {
   DRAFT
+  IN_REVIEW
+  CHANGES_REQUESTED
+  APPROVED
+  REJECTED
 }
 
-/// CHECKPOINT revisions are author save points and may be pruned by retention.
-/// Future submitted/approved/published kinds are never pruned.
+/// CHECKPOINT revisions are author save points. Retention prunes only those that no
+/// submission or publication references.
 enum ArticleRevisionKind {
   CHECKPOINT
+}
+
+/// IN_REVIEW and APPROVED are active (at most one per article locale). The rest are final.
+enum EditorialSubmissionStatus {
+  IN_REVIEW
+  CHANGES_REQUESTED
+  REJECTED
+  APPROVED
+  PUBLISHED
+  WITHDRAWN
+  /// An approved draft was edited, so the approval no longer matches the working copy.
+  SUPERSEDED
+}
+
+enum EditorialDecisionKind {
+  CHANGES_REQUESTED
+  APPROVED
+  REJECTED
+}
+
+enum PublicationAction {
+  PUBLISHED
+  UNPUBLISHED
 }
 
 /// PENDING: row written before the object upload. DELETING: no longer attachable;
@@ -108,6 +136,9 @@ model User {
   authorProfile          AuthorProfile?
   creatorTerms           CreatorTermsAcceptance[]
   articleRevisions       ArticleRevision[]        @relation("RevisionCreator")
+  editorialSubmissions   EditorialSubmission[]    @relation("SubmissionAuthor")
+  editorialDecisions     EditorialDecision[]      @relation("DecisionReviewer")
+  articlePublications    ArticlePublication[]     @relation("PublicationActor")
 
   @@index([avatarAssetId])
   @@map("users")
@@ -546,15 +577,24 @@ model ArticleLocale {
   locale        String               @db.VarChar(16)
   slug          String?              @db.VarChar(96)
   workflowState ArticleWorkflowState @default(DRAFT)
+  /// The live version. Public reads use only this snapshot, never the draft.
+  publishedRevisionId String?   @unique @db.Uuid
+  firstPublishedAt    DateTime? @db.Timestamptz(3)
+  /// Time of the latest publication (first or updated); kept after unpublishing.
+  publishedAt         DateTime? @db.Timestamptz(3)
   createdAt     DateTime             @default(now()) @db.Timestamptz(3)
   updatedAt     DateTime             @updatedAt @db.Timestamptz(3)
 
-  article   Article           @relation(fields: [articleId], references: [id], onDelete: Cascade)
-  draft     DraftWorkspace?
-  revisions ArticleRevision[]
+  article           Article               @relation(fields: [articleId], references: [id], onDelete: Cascade)
+  draft             DraftWorkspace?
+  revisions         ArticleRevision[]
+  publishedRevision ArticleRevision?      @relation("PublishedRevision", fields: [publishedRevisionId], references: [id], onDelete: Restrict)
+  submissions       EditorialSubmission[]
+  publications      ArticlePublication[]
 
   @@unique([articleId, locale])
   @@unique([locale, slug])
+  @@index([locale, publishedAt])
   @@map("article_locales")
 }
 
@@ -657,6 +697,10 @@ model ArticleRevision {
   createdBy User?                  @relation("RevisionCreator", fields: [createdById], references: [id], onDelete: SetNull)
   sources   ArticleSource[]
   media     ArticleRevisionMedia[]
+  /// Submitted, reviewed and published snapshots; these are never pruned.
+  submissions     EditorialSubmission[]
+  publications    ArticlePublication[]
+  publishedLocale ArticleLocale?        @relation("PublishedRevision")
 
   @@unique([localeId, version])
   @@index([localeId, kind, version])
@@ -695,4 +739,77 @@ model ArticleSource {
   @@index([draftId, position])
   @@index([revisionId, position])
   @@map("article_sources")
+}
+
+// ─── Editorial review & publishing ──────────────────────────────────────
+
+/// One request to review one immutable revision. At most one IN_REVIEW or APPROVED
+/// submission per article locale (editorial_submissions_one_active in SQL).
+model EditorialSubmission {
+  id            String                    @id @default(uuid()) @db.Uuid
+  localeId      String                    @db.Uuid
+  revisionId    String                    @db.Uuid
+  /// 1, 2, 3… per article locale, for display.
+  number        Int
+  status        EditorialSubmissionStatus @default(IN_REVIEW)
+  submittedById String?                   @db.Uuid
+  submittedAt   DateTime                  @default(now()) @db.Timestamptz(3)
+  /// When the submission reached a final status.
+  resolvedAt    DateTime?                 @db.Timestamptz(3)
+
+  locale       ArticleLocale        @relation(fields: [localeId], references: [id], onDelete: Cascade)
+  revision     ArticleRevision      @relation(fields: [revisionId], references: [id], onDelete: Restrict)
+  submittedBy  User?                @relation("SubmissionAuthor", fields: [submittedById], references: [id], onDelete: SetNull)
+  decision     EditorialDecision?
+  publications ArticlePublication[]
+
+  @@unique([localeId, number])
+  @@index([status, submittedAt])
+  @@index([localeId, submittedAt])
+  @@index([revisionId])
+  @@map("editorial_submissions")
+}
+
+/// The single reviewer decision on a submission. Feedback is shown to the author;
+/// internal notes never leave staff endpoints.
+model EditorialDecision {
+  id                 String                @id @default(uuid()) @db.Uuid
+  submissionId       String                @unique @db.Uuid
+  reviewerId         String?               @db.Uuid
+  kind               EditorialDecisionKind
+  feedback           String                @default("") @db.VarChar(2000)
+  internalNote       String                @default("") @db.VarChar(2000)
+  /// The owner approved their own article; selfApprovalReason explains why.
+  selfApproval       Boolean               @default(false)
+  selfApprovalReason String?               @db.VarChar(500)
+  createdAt          DateTime              @default(now()) @db.Timestamptz(3)
+
+  submission EditorialSubmission @relation(fields: [submissionId], references: [id], onDelete: Cascade)
+  reviewer   User?               @relation("DecisionReviewer", fields: [reviewerId], references: [id], onDelete: SetNull)
+
+  @@index([reviewerId])
+  @@map("editorial_decisions")
+}
+
+/// Append-only publication history: each publish or unpublish of an article locale.
+model ArticlePublication {
+  id           String            @id @default(uuid()) @db.Uuid
+  localeId     String            @db.Uuid
+  revisionId   String            @db.Uuid
+  submissionId String?           @db.Uuid
+  action       PublicationAction
+  actorId      String?           @db.Uuid
+  /// Required for unpublishing; shown to the author.
+  reason       String            @default("") @db.VarChar(500)
+  createdAt    DateTime          @default(now()) @db.Timestamptz(3)
+
+  locale     ArticleLocale        @relation(fields: [localeId], references: [id], onDelete: Cascade)
+  revision   ArticleRevision      @relation(fields: [revisionId], references: [id], onDelete: Restrict)
+  submission EditorialSubmission? @relation(fields: [submissionId], references: [id], onDelete: SetNull)
+  actor      User?                @relation("PublicationActor", fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([localeId, createdAt])
+  @@index([revisionId])
+  @@index([submissionId])
+  @@map("article_publications")
 }

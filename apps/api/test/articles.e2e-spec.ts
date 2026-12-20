@@ -78,7 +78,7 @@ describe('Creator articles', () => {
 
     const listed = await writer.get(ARTICLES).expect(200);
     expect(listed.headers['cache-control']).toBe('private, no-store');
-    expect(listed.body.meta).toMatchObject({ total: 1, drafts: 1, archived: 0 });
+    expect(listed.body.meta).toMatchObject({ total: 1, counts: { all: 1, draft: 1, archived: 0 } });
     expect(listed.body.data[0]).toMatchObject({ id: first.body.data.id, title: 'First', readingMinutes: 1 });
 
     const audit = await prisma.client.auditEvent.findMany({ where: { action: 'article.created' } });
@@ -457,7 +457,7 @@ describe('Creator articles', () => {
     expect(archived.body.data.archivedAt).not.toBeNull();
     const list = (await writer.get(`${ARTICLES}?status=archived`)).body;
     expect(list.data.map((row: { id: string }) => row.id)).toEqual([article.id]);
-    expect(list.meta).toMatchObject({ drafts: 0, archived: 1 });
+    expect(list.meta).toMatchObject({ counts: { all: 0, draft: 0, archived: 1 } });
     expect((await save(writer, article.id, 0, { title: 'Edit' })).res.body.error.code).toBe('ARTICLE_ARCHIVED');
     expect((await mutate(writer, 'post', `${path}/revisions`, { lockVersion: 0 })).body.error.code).toBe(
       'ARTICLE_ARCHIVED',

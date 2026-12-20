@@ -6,6 +6,7 @@ import { useSearchParams } from 'next/navigation';
 import { Link, useRouter } from '@/i18n/navigation';
 import { useAuth } from '@/lib/auth/provider';
 import { landingPath, splitLocalePath } from '@/lib/auth/landing';
+import { sanitizeReturnTo, withReturnTo } from '@/lib/auth/return-to';
 import { takeVerifiedEmail } from '@/lib/auth/verified-email';
 import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
@@ -54,15 +55,17 @@ export function LoginForm() {
     setUnverifiedEmail(null);
     try {
       const result = await auth.login(email, password);
+      const returnTo = params.get('returnTo');
+      const carried = returnTo ? sanitizeReturnTo(returnTo, locale) : null;
       if (result.status === 'mfa_required') {
-        router.replace('/mfa/verify');
+        router.replace(withReturnTo('/mfa/verify', carried));
         return;
       }
       if (result.status === 'mfa_enrollment_required') {
-        router.replace('/mfa/enroll');
+        router.replace(withReturnTo('/mfa/enroll', carried));
         return;
       }
-      const target = splitLocalePath(await landingPath(params.get('returnTo'), locale));
+      const target = splitLocalePath(await landingPath(returnTo, locale));
       router.replace(target.pathname, { locale: target.locale });
     } catch (err) {
       setError(messageFor(err));
