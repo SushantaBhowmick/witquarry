@@ -1,7 +1,7 @@
 'use client';
 
-import { Pencil, Plus, Shapes } from 'lucide-react';
-import { useCallback, useEffect, useState } from 'react';
+import { Pencil, Plus, Search, Shapes } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { toast } from 'sonner';
 import { apiRequest } from '@/lib/api/client';
@@ -14,6 +14,7 @@ import { Dialog } from '@/components/ui/dialog';
 import { EmptyState } from '@/components/ui/empty-state';
 import { ErrorState } from '@/components/ui/error-state';
 import { FormField } from '@/components/ui/form-field';
+import { FilterSelect } from '@/components/ui/filter-select';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { PageHeader } from '@/components/ui/page-header';
@@ -47,6 +48,8 @@ const NEW_TOPIC: Draft = {
 
 const SLUG_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
+type VisibilityFilter = '' | 'active' | 'inactive';
+
 export function TopicManager() {
   const t = useTranslations('adminTopics');
   const common = useTranslations('common');
@@ -56,6 +59,8 @@ export function TopicManager() {
   const [editing, setEditing] = useState<{ id: string | null; draft: Draft } | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
   const [pending, setPending] = useState<string | null>(null);
+  const [search, setSearch] = useState('');
+  const [visibility, setVisibility] = useState<VisibilityFilter>('');
 
   const load = useCallback(async () => {
     setLoadError(false);
@@ -155,6 +160,27 @@ export function TopicManager() {
   const update = (patch: Partial<Draft>) =>
     setEditing((current) => (current ? { ...current, draft: { ...current.draft, ...patch } } : current));
 
+  const filteredTopics = useMemo(() => {
+    if (!topics) {
+      return null;
+    }
+    const needle = search.trim().toLowerCase();
+    return topics.filter((topic) => {
+      if (visibility === 'active' && !topic.isActive) {
+        return false;
+      }
+      if (visibility === 'inactive' && topic.isActive) {
+        return false;
+      }
+      if (!needle) {
+        return true;
+      }
+      return topic.name.toLowerCase().includes(needle) || topic.slug.toLowerCase().includes(needle);
+    });
+  }, [topics, search, visibility]);
+
+  const filtersActive = search.trim() !== '' || visibility !== '';
+
   return (
     <div>
       <PageHeader
@@ -179,6 +205,53 @@ export function TopicManager() {
       ) : topics.length === 0 ? (
         <EmptyState icon={Shapes} title={t('empty')} />
       ) : (
+        <>
+          <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center">
+            <div className="relative flex-1">
+              <Search
+                className="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-subtle"
+                aria-hidden
+              />
+              <Input
+                id="topic-search"
+                type="search"
+                aria-label={t('search')}
+                placeholder={t('searchPlaceholder')}
+                maxLength={80}
+                className="pl-10"
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+              />
+            </div>
+            <FilterSelect
+              id="topic-visibility"
+              value={visibility}
+              onValueChange={(next) => setVisibility(next as VisibilityFilter)}
+              placeholder={t('anyVisibility')}
+              aria-label={t('visibility')}
+              className="sm:w-48"
+              options={[
+                { value: 'active', label: t('active') },
+                { value: 'inactive', label: t('disabled') },
+              ]}
+            />
+            {filtersActive ? (
+              <Button
+                type="button"
+                variant="ghost"
+                className="sm:shrink-0"
+                onClick={() => {
+                  setSearch('');
+                  setVisibility('');
+                }}
+              >
+                {t('clear')}
+              </Button>
+            ) : null}
+          </div>
+          {filteredTopics?.length === 0 ? (
+            <EmptyState icon={Shapes} title={t('emptyFiltered')} />
+          ) : (
         <div className="overflow-hidden rounded-lg border border-border bg-surface shadow-xs">
           <div className="hidden grid-cols-[minmax(0,2fr)_minmax(0,1.6fr)_4rem_9rem_10rem] gap-4 border-b border-border bg-surface-muted/60 px-5 py-2.5 text-xs font-medium tracking-wide text-muted uppercase lg:grid">
             <span>{t('colTopic')}</span>
@@ -188,7 +261,7 @@ export function TopicManager() {
             <span />
           </div>
           <ul>
-            {topics.map((topic) => (
+            {(filteredTopics ?? topics).map((topic) => (
               <li
                 key={topic.id}
                 className={cn(
@@ -243,6 +316,8 @@ export function TopicManager() {
             ))}
           </ul>
         </div>
+          )}
+        </>
       )}
 
       <Dialog

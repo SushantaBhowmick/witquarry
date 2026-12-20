@@ -407,8 +407,21 @@ export class PublicContentService {
         GROUP BY p.id`,
     ]);
     const live = new Map(counts.map((item) => [item.id, item.count]));
+    const followerMap = await followerCounts(
+      this.prisma.client,
+      rows.map((row) => row.id),
+    );
     return new Map(
-      rows.map((row) => [row.id, { ...authorRef(row), bio: row.bio ?? '', articleCount: live.get(row.id) ?? 0 }]),
+      rows.map((row) => [
+        row.id,
+        {
+          ...authorRef(row),
+          id: row.id,
+          bio: row.bio ?? '',
+          articleCount: live.get(row.id) ?? 0,
+          followerCount: followerMap.get(row.id) ?? 0,
+        },
+      ]),
     );
   }
 
@@ -419,9 +432,20 @@ export class PublicContentService {
       select: { ...AUTHOR_REF, id: true, bio: true },
     });
     const byId = new Map(rows.map((row) => [row.id, row]));
+    const followerMap = await followerCounts(this.prisma.client, page.map((item) => item.id));
     return page.flatMap(({ id, count }) => {
       const row = byId.get(id);
-      return row ? [{ ...authorRef(row), bio: row.bio ?? '', articleCount: count }] : [];
+      return row
+        ? [
+            {
+              ...authorRef(row),
+              id: row.id,
+              bio: row.bio ?? '',
+              articleCount: count,
+              followerCount: followerMap.get(row.id) ?? 0,
+            },
+          ]
+        : [];
     });
   }
 

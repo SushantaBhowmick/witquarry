@@ -14,8 +14,10 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/empty-state';
 import { ErrorState } from '@/components/ui/error-state';
+import { FilterDate } from '@/components/ui/filter-date';
+import { FilterSelect } from '@/components/ui/filter-select';
 import { FormField } from '@/components/ui/form-field';
-import { Input, inputClassName } from '@/components/ui/input';
+import { Input } from '@/components/ui/input';
 import { PageHeader } from '@/components/ui/page-header';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useApiErrorMessage } from '@/features/auth/use-api-error';
@@ -135,37 +137,45 @@ export function EditorialQueue() {
         </FormField>
         {canFilterCategory ? (
           <FormField id="queue-category" label={t('category')}>
-            <select
+            <FilterSelect
               id="queue-category"
-              className={cn(inputClassName, 'appearance-auto')}
               value={draft.categoryId}
-              onChange={(event) => setDraft({ ...draft, categoryId: event.target.value })}
-            >
-              <option value="">{t('allCategories')}</option>
-              {categories.map((category) => (
-                <option key={category.id} value={category.id}>
-                  {category.name}
-                </option>
-              ))}
-            </select>
+              onValueChange={(categoryId) => setDraft({ ...draft, categoryId })}
+              placeholder={t('allCategories')}
+              options={categories.map((category) => ({ value: category.id, label: category.name }))}
+            />
           </FormField>
         ) : null}
         <FormField id="queue-from" label={t('from')}>
-          <Input id="queue-from" type="date" value={draft.from} onChange={(event) => setDraft({ ...draft, from: event.target.value })} />
+          <FilterDate
+            id="queue-from"
+            value={draft.from}
+            onChange={(from) => setDraft({ ...draft, from })}
+            min="2018-01-01"
+            max={new Date().toISOString().slice(0, 10)}
+          />
         </FormField>
         <FormField id="queue-to" label={t('to')}>
-          <Input id="queue-to" type="date" value={draft.to} onChange={(event) => setDraft({ ...draft, to: event.target.value })} />
+          <FilterDate
+            id="queue-to"
+            value={draft.to}
+            onChange={(to) => setDraft({ ...draft, to })}
+            min="2018-01-01"
+            max={new Date().toISOString().slice(0, 10)}
+          />
         </FormField>
         <FormField id="queue-sort" label={t('sort')}>
-          <select
+          <FilterSelect
             id="queue-sort"
-            className={cn(inputClassName, 'appearance-auto')}
             value={draft.sort}
-            onChange={(event) => setDraft({ ...draft, sort: event.target.value as Filters['sort'] })}
-          >
-            <option value="oldest">{t('oldest')}</option>
-            <option value="newest">{t('newest')}</option>
-          </select>
+            onValueChange={(sort) => setDraft({ ...draft, sort: sort as Filters['sort'] })}
+            placeholder={t('oldest')}
+            showAllOption={false}
+            options={[
+              { value: 'oldest', label: t('oldest') },
+              { value: 'newest', label: t('newest') },
+            ]}
+          />
         </FormField>
         <div className="flex gap-2 sm:col-span-2 lg:col-span-1">
           <Button type="submit" className="flex-1 lg:flex-none">

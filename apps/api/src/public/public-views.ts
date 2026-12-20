@@ -39,8 +39,13 @@ export type PublicArticle = Omit<PublicArticleCard, 'author'> & {
   author: PublicAuthorRef & { id: string; bio: string; followerCount: number };
 };
 
-export type PublicAuthorSummary = PublicAuthorRef & { bio: string; articleCount: number };
-export type PublicAuthor = PublicAuthorSummary & { id: string; followerCount: number; interests: PublicTerm[] };
+export type PublicAuthorSummary = PublicAuthorRef & {
+  id: string;
+  bio: string;
+  articleCount: number;
+  followerCount: number;
+};
+export type PublicAuthor = PublicAuthorSummary & { interests: PublicTerm[] };
 
 export type PublicCategory = PublicTerm & {
   description: string;

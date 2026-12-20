@@ -6,14 +6,15 @@ import { useFormatter, useTranslations } from 'next-intl';
 import { Link } from '@/i18n/navigation';
 import { apiRequest } from '@/lib/api/client';
 import type { AdminAuthorRow, AuthorStatus, PageMeta } from '@/lib/api/types';
-import { cn } from '@/lib/utils';
 import { Avatar } from '@/components/ui/avatar';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/empty-state';
 import { ErrorState } from '@/components/ui/error-state';
 import { FormField } from '@/components/ui/form-field';
-import { Input, inputClassName } from '@/components/ui/input';
+import { FilterDate } from '@/components/ui/filter-date';
+import { FilterSelect } from '@/components/ui/filter-select';
+import { Input } from '@/components/ui/input';
 import { PageHeader } from '@/components/ui/page-header';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useApiErrorMessage } from '@/features/auth/use-api-error';
@@ -86,34 +87,33 @@ export function AuthorDirectory() {
           />
         </FormField>
         <FormField id="author-status" label={t('status')}>
-          <select
+          <FilterSelect
             id="author-status"
-            className={cn(inputClassName, 'appearance-auto')}
             value={draft.status}
-            onChange={(event) => setDraft({ ...draft, status: event.target.value })}
-          >
-            <option value="">{t('anyStatus')}</option>
-            {STATUSES.map((status) => (
-              <option key={status} value={status}>
-                {creator(`statusLabels.${status}`)}
-              </option>
-            ))}
-          </select>
+            onValueChange={(status) => setDraft({ ...draft, status })}
+            placeholder={t('anyStatus')}
+            options={STATUSES.map((status) => ({
+              value: status,
+              label: creator(`statusLabels.${status}`),
+            }))}
+          />
         </FormField>
         <FormField id="joined-from" label={t('joinedFrom')}>
-          <Input
+          <FilterDate
             id="joined-from"
-            type="date"
             value={draft.joinedFrom}
-            onChange={(event) => setDraft({ ...draft, joinedFrom: event.target.value })}
+            onChange={(joinedFrom) => setDraft({ ...draft, joinedFrom })}
+            min="2018-01-01"
+            max={new Date().toISOString().slice(0, 10)}
           />
         </FormField>
         <FormField id="joined-to" label={t('joinedTo')}>
-          <Input
+          <FilterDate
             id="joined-to"
-            type="date"
             value={draft.joinedTo}
-            onChange={(event) => setDraft({ ...draft, joinedTo: event.target.value })}
+            onChange={(joinedTo) => setDraft({ ...draft, joinedTo })}
+            min="2018-01-01"
+            max={new Date().toISOString().slice(0, 10)}
           />
         </FormField>
         <div className="flex gap-2 sm:col-span-2 lg:col-span-1">

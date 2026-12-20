@@ -106,6 +106,9 @@
     "authorEmptyBody": "Articles by this author will appear here once they are published.",
     "viewProfile": "View profile",
     "onThisPage": "On this page",
+    "outlineSections": "{count, plural, one {# section} other {# sections}}",
+    "outlineClose": "Close",
+    "categoryBrowse": "Browse articles in this category",
     "sources": "Sources",
     "aboutAuthor": "About the author",
     "moreFromAuthor": "More from {name}",
@@ -874,7 +877,13 @@
     "save": "Save topic",
     "saved": "Topic saved.",
     "created": "Topic created.",
-    "empty": "No topics yet."
+    "empty": "No topics yet.",
+    "search": "Search",
+    "searchPlaceholder": "Name or slug",
+    "visibility": "Visibility",
+    "anyVisibility": "Any visibility",
+    "clear": "Clear",
+    "emptyFiltered": "No topics match these filters."
   },
   "reauth": {
     "title": "Confirm it's you",

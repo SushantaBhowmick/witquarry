@@ -2,9 +2,9 @@
 
 import { Search } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
-import { Input, inputClassName } from '@/components/ui/input';
+import { FilterSelect } from '@/components/ui/filter-select';
+import { Input } from '@/components/ui/input';
 
 export type TaxonomyFilters = { q: string; status: '' | 'active' | 'inactive' };
 
@@ -74,17 +74,17 @@ export function TaxonomyToolbar({
           onChange={(event) => onSearch(event.target.value)}
         />
       </div>
-      <select
+      <FilterSelect
         id={`${idPrefix}-status`}
-        aria-label={labels.anyStatus}
-        className={cn(inputClassName, 'appearance-auto sm:w-44')}
         value={status}
-        onChange={(event) => onStatus(event.target.value as TaxonomyFilters['status'])}
-      >
-        <option value="">{labels.anyStatus}</option>
-        <option value="active">{labels.active}</option>
-        <option value="inactive">{labels.disabled}</option>
-      </select>
+        onValueChange={(next) => onStatus(next as TaxonomyFilters['status'])}
+        placeholder={labels.anyStatus}
+        className="sm:w-44"
+        options={[
+          { value: 'active', label: labels.active },
+          { value: 'inactive', label: labels.disabled },
+        ]}
+      />
     </div>
   );
 }

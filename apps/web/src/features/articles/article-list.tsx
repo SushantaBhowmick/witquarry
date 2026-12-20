@@ -13,7 +13,8 @@ import { Button } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/dialog';
 import { EmptyState } from '@/components/ui/empty-state';
 import { ErrorState } from '@/components/ui/error-state';
-import { Input, inputClassName } from '@/components/ui/input';
+import { FilterSelect } from '@/components/ui/filter-select';
+import { Input } from '@/components/ui/input';
 import { PageHeader } from '@/components/ui/page-header';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useApiErrorMessage } from '@/features/auth/use-api-error';
@@ -173,19 +174,22 @@ export function ArticleList() {
             onChange={(event) => setSearch(event.target.value)}
           />
         </div>
-        <select
+        <FilterSelect
           aria-label={t('sortLabel')}
-          className={cn(inputClassName, 'appearance-auto sm:w-48')}
+          className="sm:w-48"
           value={sort}
-          onChange={(event) => {
-            setSort(event.target.value as Sort);
+          onValueChange={(next) => {
+            setSort(next as Sort);
             setPage(1);
           }}
-        >
-          <option value="updated">{t('sort.updated')}</option>
-          <option value="created">{t('sort.created')}</option>
-          <option value="title">{t('sort.title')}</option>
-        </select>
+          placeholder={t('sort.updated')}
+          showAllOption={false}
+          options={[
+            { value: 'updated', label: t('sort.updated') },
+            { value: 'created', label: t('sort.created') },
+            { value: 'title', label: t('sort.title') },
+          ]}
+        />
       </div>
 
       {loadError ? (

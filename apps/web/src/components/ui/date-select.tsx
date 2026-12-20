@@ -1,7 +1,8 @@
 'use client';
 
 import { useLocale } from 'next-intl';
-import { useMemo, useState } from 'react';
+import { cn } from '@/lib/utils';
+import { useEffect, useMemo, useState } from 'react';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from './select';
 
 type Parts = { day: string; month: string; year: string };
@@ -33,6 +34,7 @@ export function DateSelect({
   maxYear,
   labels,
   disabled,
+  className,
   'aria-describedby': describedBy,
   'aria-invalid': invalid,
 }: {
@@ -43,11 +45,16 @@ export function DateSelect({
   maxYear: number;
   labels: { day: string; month: string; year: string };
   disabled?: boolean;
+  className?: string;
   'aria-describedby'?: string;
   'aria-invalid'?: boolean | 'true' | 'false';
 }) {
   const locale = useLocale();
   const [parts, setParts] = useState<Parts>(() => split(value));
+
+  useEffect(() => {
+    setParts(split(value));
+  }, [value]);
 
   const months = useMemo(() => {
     const format = new Intl.DateTimeFormat(locale, { month: 'long', timeZone: 'UTC' });
@@ -80,7 +87,7 @@ export function DateSelect({
   };
 
   return (
-    <div className="grid grid-cols-[5.5rem_minmax(0,1fr)_6.5rem] gap-2 sm:max-w-sm">
+    <div className={cn('grid grid-cols-[5.5rem_minmax(0,1fr)_6.5rem] gap-2 sm:max-w-sm', className)}>
       <Select value={parts.day} onValueChange={(day) => update({ day })} disabled={disabled}>
         <SelectTrigger id={id} aria-label={labels.day} {...shared}>
           <SelectValue placeholder={labels.day} />

@@ -3,7 +3,8 @@ import { getTranslations, setRequestLocale } from 'next-intl/server';
 import { Link } from '@/i18n/navigation';
 import { getArticle, getRelated } from '@/lib/public/api';
 import { absoluteUrl } from '@/lib/site/site';
-import { ArticleRenderer, articleOutline, publicImageUrl, safeHref, type OutlineEntry } from '@/features/articles/article-renderer';
+import { ArticleRenderer, articleOutline, publicImageUrl, safeHref } from '@/features/articles/article-renderer';
+import { ArticleOutlineAside, ArticleOutlineMobile } from '@/features/public/article-outline';
 import { CoverImage, StoryTile, authorHref, formatDate } from '@/features/public/article-cards';
 import { pageMetadata, withSiteName } from '@/features/public/metadata';
 import { articleStructuredData } from '@/features/public/structured-data';
@@ -133,7 +134,7 @@ export default async function ArticlePage({ params }: Props) {
 
           <div className="mx-auto mt-10 grid max-w-5xl gap-10 md:mt-14 lg:grid-cols-[minmax(0,1fr)_14rem] lg:gap-14">
             <div id={BODY_ID} className="min-w-0">
-              {showOutline ? <MobileOutline outline={outline} label={t('onThisPage')} /> : null}
+              {showOutline ? <ArticleOutlineMobile outline={outline} title={t('onThisPage')} /> : null}
               <ArticleRenderer
                 doc={article.content}
                 imageUrl={publicImageUrl}
@@ -142,14 +143,7 @@ export default async function ArticlePage({ params }: Props) {
                 className="max-w-[36rem] [&_:is(h2,h3,h4)]:scroll-mt-28"
               />
             </div>
-            {showOutline ? (
-              <nav aria-label={t('onThisPage')} className="hidden lg:block">
-                <div className="sticky top-32">
-                  <p className="text-xs font-semibold tracking-[0.08em] text-subtle uppercase">{t('onThisPage')}</p>
-                  <OutlineList outline={outline} />
-                </div>
-              </nav>
-            ) : null}
+            {showOutline ? <ArticleOutlineAside outline={outline} title={t('onThisPage')} /> : null}
           </div>
         </Container>
 
@@ -278,30 +272,5 @@ export default async function ArticlePage({ params }: Props) {
         </section>
       </Container>
     </>
-  );
-}
-
-function OutlineList({ outline }: { outline: OutlineEntry[] }) {
-  return (
-    <ol className="mt-3 space-y-2 border-l border-border text-[0.8125rem] leading-5">
-      {outline
-        .filter((entry) => entry.level <= 3)
-        .map((entry) => (
-          <li key={entry.id} className={entry.level === 3 ? 'pl-6' : 'pl-3'}>
-            <a href={`#${entry.id}`} className="text-muted no-underline hover:text-primary">
-              {entry.text}
-            </a>
-          </li>
-        ))}
-    </ol>
-  );
-}
-
-function MobileOutline({ outline, label }: { outline: OutlineEntry[]; label: string }) {
-  return (
-    <details className="mb-8 rounded-md border border-border bg-surface px-4 py-3 lg:hidden">
-      <summary className="cursor-pointer text-sm font-medium text-foreground">{label}</summary>
-      <OutlineList outline={outline} />
-    </details>
   );
 }
