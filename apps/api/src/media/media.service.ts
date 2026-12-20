@@ -9,10 +9,12 @@ import type { AuthState } from '../auth/auth-state.js';
 import { authError } from '../auth/http.js';
 import { toPublicUser, type PublicUser } from '../auth/identity.service.js';
 import { RateLimitService } from '../auth/rate-limit.service.js';
+import { PUBLIC_MEDIA } from '../public/public-eligibility.js';
 import { OBJECT_STORAGE } from '../storage/storage.module.js';
 import { StorageUnavailableError, type ObjectStorage } from '../storage/storage.js';
 import {
   ImageRejectedError,
+  OUTPUT_MIME,
   processImage,
   type ImageProblem,
   type MediaPurpose,
@@ -21,6 +23,9 @@ import { lockAsset, releaseAsset, type ReleaseOutcome } from './media-lifecycle.
 import { mediaUrl } from './media-url.js';
 
 export type UploadedFile = { buffer: Buffer; size: number };
+
+/** Per client address per minute; behind the same-origin web proxy this is shared by all readers. */
+const PUBLIC_MEDIA_LIMIT = 1200;
 
 export type MediaView = {
   id: string;
@@ -183,6 +188,41 @@ export class MediaService {
       throw notFound();
     }
     return { body, mimeType: asset.mimeType };
+  }
+
+  /**
+   * Anonymous read of an image that public content uses right now. Everything else, including
+   * assets that were public before an unpublish, looks missing. `etag` lets a reader revalidate
+   * without a storage read; the bytes behind an asset ID never change.
+   */
+  async readPublic(
+    id: string,
+    clientIp: string,
+    etag: string,
+  ): Promise<{ notModified: true } | { notModified: false; body: Buffer; mimeType: string }> {
+    this.rateLimit.consume('public-media', clientIp, PUBLIC_MEDIA_LIMIT, 60);
+    const asset = await this.prisma.client.mediaAsset.findFirst({
+      where: { id, ...PUBLIC_MEDIA },
+      select: { storageKey: true, mimeType: true },
+    });
+    // Processing re-encodes every upload, so any other stored type is never served anonymously.
+    if (!asset || asset.mimeType !== OUTPUT_MIME) {
+      throw notFound();
+    }
+    if (etag === `"${id}"`) {
+      return { notModified: true };
+    }
+    let body: Buffer | null;
+    try {
+      body = await this.storage.get(asset.storageKey);
+    } catch (error) {
+      this.logStorageFailure('public read', error);
+      throw authError(503, 'STORAGE_UNAVAILABLE', 'The image is temporarily unavailable');
+    }
+    if (!body) {
+      throw notFound();
+    }
+    return { notModified: false, body, mimeType: asset.mimeType };
   }
 
   /**

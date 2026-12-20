@@ -1,15 +1,15 @@
 'use client';
 
-import { ArrowLeft, Compass } from 'lucide-react';
+import { ArrowLeft, Compass, Search } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { Link } from '@/i18n/navigation';
-import { useAuth } from '@/lib/auth/provider';
+import { useViewer } from '@/features/public/viewer';
 import { StrataArt } from '@/components/brand/strata-art';
 import { Button } from '@/components/ui/button';
 
 export function NotFoundView() {
   const t = useTranslations('notFound');
-  const auth = useAuth();
+  const viewer = useViewer();
 
   return (
     <section className="relative isolate flex flex-1 items-center overflow-hidden">
@@ -37,8 +37,17 @@ export function NotFoundView() {
                 {t('home')}
               </Link>
             </Button>
-            {auth.status === 'authenticated' ? (
-              <Button asChild size="lg" variant="secondary">
+            <Button asChild size="lg" variant="secondary">
+              <Link href="/articles">{t('browse')}</Link>
+            </Button>
+            <Button asChild size="lg" variant="ghost">
+              <Link href="/search">
+                <Search aria-hidden />
+                {t('search')}
+              </Link>
+            </Button>
+            {viewer?.status === 'authenticated' ? (
+              <Button asChild size="lg" variant="ghost">
                 <Link href="/me">{t('account')}</Link>
               </Button>
             ) : null}

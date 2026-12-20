@@ -5,6 +5,7 @@ import type { ArticleContentType } from '../articles/dto.js';
 import { readingMinutes, type RichTextDoc } from '../articles/rich-text.js';
 import { PrismaService } from '../database/prisma.service.js';
 import { mediaUrl } from '../media/media-url.js';
+import { LIVE_ARTICLE } from '../public/public-eligibility.js';
 import { REVISION_CONTENT_INCLUDE, revisionTaxonomy } from './revision-content.js';
 
 type PublicTaxonomy = { id: string; slug: string; name: string };
@@ -36,11 +37,7 @@ export type PublishedArticle = {
   author: { id: string; displayName: string; username: string; avatarUrl: string | null };
 };
 
-/** Only live versions of articles whose author is active and that are not archived. */
-const LIVE: Prisma.ArticleLocaleWhereInput = {
-  publishedRevisionId: { not: null },
-  article: { archivedAt: null, author: { status: 'ACTIVE' } },
-};
+const LIVE: Prisma.ArticleLocaleWhereInput = LIVE_ARTICLE;
 
 const LIVE_SELECT = {
   slug: true,

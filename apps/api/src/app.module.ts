@@ -12,6 +12,7 @@ import { AuthModule } from './auth/auth.module.js';
 import { EditorialModule } from './editorial/editorial.module.js';
 import { MediaModule } from './media/media.module.js';
 import { ProfilesModule } from './profiles.module.js';
+import { PublicModule } from './public/public.module.js';
 import { TaxonomyModule } from './taxonomy/taxonomy.module.js';
 
 @Module({
@@ -25,6 +26,7 @@ import { TaxonomyModule } from './taxonomy/taxonomy.module.js';
     TaxonomyModule,
     ArticlesModule,
     EditorialModule,
+    PublicModule,
   ],
   providers: [
     {

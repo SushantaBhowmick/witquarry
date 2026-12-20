@@ -597,6 +597,8 @@ model ArticleLocale {
   @@unique([articleId, locale])
   @@unique([locale, slug])
   @@index([locale, publishedAt])
+  /// Public lists read newest first by first publication.
+  @@index([locale, firstPublishedAt])
   @@map("article_locales")
 }
 

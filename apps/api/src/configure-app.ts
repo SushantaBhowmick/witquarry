@@ -15,6 +15,11 @@ const ARTICLE_ROUTES = '/api/v1/creator/articles';
  * drafts and staff notes, so no browser or proxy may keep a copy, including error responses.
  */
 const NO_STORE_ROUTES = ['/api/v1/auth', '/api/v1/creator', '/api/v1/media', '/api/v1/admin'];
+/**
+ * Anonymous reads hold no personal data, but nothing purges a cached copy when an article is
+ * unpublished yet, so none is kept. Public media sets its own revalidating policy.
+ */
+const PUBLIC_ROUTES = '/api/v1/public';
 
 type ExpressLike = {
   set(setting: string, value: unknown): void;
@@ -34,6 +39,8 @@ export function configureApp(app: NestExpressApplication): void {
     if (NO_STORE_ROUTES.some((prefix) => url.startsWith(prefix))) {
       response.setHeader('Cache-Control', 'private, no-store');
       response.setHeader('Pragma', 'no-cache');
+    } else if (url.startsWith(PUBLIC_ROUTES)) {
+      response.setHeader('Cache-Control', 'no-store');
     }
     next();
   });
