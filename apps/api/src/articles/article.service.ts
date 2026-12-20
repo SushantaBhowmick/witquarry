@@ -31,7 +31,7 @@ import {
   writeDraftAssociations,
   type ArticleDetail,
 } from './article-access.js';
-import { normalizeDraft, snapshotHash, type NormalizedDraft } from './article-draft.js';
+import { normalizeDraft, sameSnapshot, snapshotFingerprint, type NormalizedDraft } from './article-draft.js';
 import {
   ARTICLE_LIST_STATUSES,
   type ArticleContentType,
@@ -200,7 +200,6 @@ export class ArticleService {
           select: { id: true, locales: { select: { id: true } } },
         });
         await writeDraftAssociations(tx, article.locales[0].id, { ...next, mediaIds }, []);
-        await this.updateCoverDetails(tx, auth, next);
         await this.audit.record(
           { action: 'article.created', targetType: 'article', actorId: auth.userId, targetId: article.id, requestId },
           tx,
@@ -253,7 +252,6 @@ export class ArticleService {
         // Always touched so the article's updatedAt tracks the latest draft change.
         await tx.article.update({ where: { id }, data: { contentType: next.contentType } });
         await writeDraftAssociations(tx, current.localeId, { ...next, mediaIds }, previousMediaIds);
-        await this.updateCoverDetails(tx, auth, next);
 
         const saved = await tx.draftWorkspace.findUniqueOrThrow({
           where: { localeId: current.localeId },
@@ -266,7 +264,7 @@ export class ArticleService {
           slug: next.slug,
           wordCount: next.wordCount,
           readingMinutes: readingMinutes(next.wordCount),
-          changedSinceRevision: !latest || latest.contentHash !== snapshotHash(next),
+          changedSinceRevision: !latest || !sameSnapshot(latest, snapshotFingerprint(next)),
         };
       });
     } catch (error) {
@@ -338,8 +336,8 @@ export class ArticleService {
       cover: draft.coverAssetId
         ? {
             url: mediaUrl(draft.coverAssetId) as string,
-            alt: draft.cover?.altText ?? '',
-            credit: draft.cover?.credit ?? '',
+            alt: draft.coverAlt,
+            credit: draft.coverCredit,
           }
         : null,
       content: draft.content as unknown as RichTextDoc,
@@ -365,16 +363,6 @@ export class ArticleService {
     // Sorted so concurrent saves lock assets in the same order.
     for (const id of [...ids].sort()) {
       await this.media.requireAttachable(tx, id, ARTICLE_MEDIA_PURPOSES, auth.userId);
-    }
-  }
-
-  /** Alt text and credit describe the cover image itself, so they live on the asset. */
-  private async updateCoverDetails(tx: Prisma.TransactionClient, auth: AuthState, next: NormalizedDraft): Promise<void> {
-    if (next.coverAssetId) {
-      await tx.mediaAsset.updateMany({
-        where: { id: next.coverAssetId, ownerId: auth.userId },
-        data: { altText: next.coverAlt || null, credit: next.coverCredit || null },
-      });
     }
   }
 }
@@ -410,6 +398,8 @@ function draftColumns(next: NormalizedDraft) {
     subtitle: next.subtitle,
     content: next.content as unknown as Prisma.InputJsonValue,
     coverAssetId: next.coverAssetId,
+    coverAlt: next.coverAlt,
+    coverCredit: next.coverCredit,
     categoryId: next.categoryId,
     seoTitle: next.seoTitle,
     seoDescription: next.seoDescription,

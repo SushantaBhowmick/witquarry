@@ -46,6 +46,8 @@ type SmtpTransport = {
 
 const CAPTURE_LIMIT = 100;
 const FALLBACK_FROM = 'Witquarry <no-reply@localhost>';
+/** Reserved for documentation and testing (RFC 2606, RFC 6761); these never receive mail. */
+const RESERVED_TEST_DOMAIN = /@(?:[^@]+\.)?(?:example\.(?:com|net|org)|example|test|invalid|localhost)$/;
 
 export class MailDelivery {
   readonly captured: CapturedMail[] = [];
@@ -80,7 +82,9 @@ export class MailDelivery {
 
     if (!this.isAllowed(message.to)) {
       this.log.warn(
-        'Account email NOT sent: recipient is not in MAIL_DEV_ALLOWED_RECIPIENTS. Add the address or its @domain (comma-separated), or set MAIL_DEV_ALLOWED_RECIPIENTS=* to allow every recipient in development, then restart the API.',
+        RESERVED_TEST_DOMAIN.test(message.to.trim().toLowerCase())
+          ? 'Account email NOT sent: test-domain recipients (example.com, .test, .example, .invalid, .localhost) are not covered by MAIL_DEV_ALLOWED_RECIPIENTS=* in development. List the address explicitly if you really need it.'
+          : 'Account email NOT sent: recipient is not in MAIL_DEV_ALLOWED_RECIPIENTS. Add the address or its @domain (comma-separated), or set MAIL_DEV_ALLOWED_RECIPIENTS=* to allow every recipient in development, then restart the API.',
         { template: message.template, context: 'MailDelivery' },
       );
       return 'suppressed';
@@ -124,8 +128,10 @@ export class MailDelivery {
 
     const address = recipient.trim().toLowerCase();
     const domain = address.slice(address.lastIndexOf('@'));
+    // Test accounts use reserved domains; the wildcard must not hand them to a real relay.
+    const wildcard = !RESERVED_TEST_DOMAIN.test(address);
     return this.settings.allowedRecipients.some(
-      (entry) => entry === ALLOW_ALL_RECIPIENTS || entry === address || entry === domain,
+      (entry) => (entry === ALLOW_ALL_RECIPIENTS && wildcard) || entry === address || entry === domain,
     );
   }
 

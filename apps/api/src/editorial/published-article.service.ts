@@ -98,8 +98,8 @@ export class PublishedArticleService {
       cover: revision.coverAssetId
         ? {
             url: mediaUrl(revision.coverAssetId) as string,
-            alt: revision.cover?.altText ?? '',
-            credit: revision.cover?.credit ?? '',
+            alt: revision.coverAlt,
+            credit: revision.coverCredit,
           }
         : null,
       category: taxonomy.category ? strip(taxonomy.category) : null,

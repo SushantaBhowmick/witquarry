@@ -138,10 +138,27 @@ describe('MailDelivery', () => {
     }
   });
 
-  it('allows every development recipient with the * allowlist entry', () => {
+  it('allows every real development recipient with the * allowlist entry', () => {
     fakeTransport(async () => ({}));
     const delivery = new MailDelivery(settings({ allowedRecipients: ['*'] }), recorder().log);
-    expect(delivery.isAllowed('anyone@other.example')).toBe(true);
+    expect(delivery.isAllowed('anyone@gmail.com')).toBe(true);
+    expect(delivery.isAllowed('founder@witquarry.com')).toBe(true);
+  });
+
+  it('never lets the * entry send test-domain mail to the relay, but honours explicit entries', async () => {
+    const { transport } = fakeTransport(async () => ({}));
+    const { entries, log } = recorder();
+    const delivery = new MailDelivery(settings({ allowedRecipients: ['*', 'qa@team.example'] }), log);
+    for (const to of ['mira@example.com', 'Dana@EXAMPLE.org', 'x@mail.example', 'y@host.test', 'z@a.invalid', 'w@localhost']) {
+      expect(delivery.isAllowed(to)).toBe(false);
+    }
+    expect(delivery.isAllowed('qa@team.example')).toBe(true);
+    expect(delivery.isAllowed('someone@notexample.com')).toBe(true);
+
+    await expect(delivery.send({ ...message, to: 'mira@example.com' })).resolves.toBe('suppressed');
+    expect(transport.sendMail).not.toHaveBeenCalled();
+    expect(JSON.stringify(entries)).toContain('test-domain recipients');
+    expect(JSON.stringify(entries)).not.toContain('mira@example.com');
   });
 
   it('ignores the development allowlist in production', () => {

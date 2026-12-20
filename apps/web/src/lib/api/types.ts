@@ -440,6 +440,8 @@ export type RevisionDetail = RevisionSummary & {
   slug: string | null;
   content: RichTextNode;
   coverUrl: string | null;
+  coverAlt: string;
+  coverCredit: string;
   readingMinutes: number;
   seoTitle: string;
   seoDescription: string;

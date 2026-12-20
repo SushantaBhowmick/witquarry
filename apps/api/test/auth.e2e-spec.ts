@@ -466,7 +466,8 @@ describe('Authentication', () => {
     expect(editor.body.data.roles).toEqual(
       expect.arrayContaining(['MEMBER', 'EDITOR']),
     );
-    expect(editor.body.data.permissions).toContain('article.publish');
+    expect(editor.body.data.permissions).toContain('article.approve');
+    expect(editor.body.data.permissions).not.toContain('article.publish');
 
     csrf = await csrfOf(owner);
     await owner
@@ -476,7 +477,7 @@ describe('Authentication', () => {
       .send({ userId: memberId, role: 'EDITOR' })
       .expect(200);
     const revoked = await member.get('/api/v1/auth/me').expect(200);
-    expect(revoked.body.data.permissions).not.toContain('article.publish');
+    expect(revoked.body.data.permissions).not.toContain('article.approve');
 
     const founder = await prisma.client.user.findFirstOrThrow({
       where: { emailNormalized: 'founder@example.com' },

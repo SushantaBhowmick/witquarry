@@ -11,6 +11,7 @@ import { beforeDraftEdit } from '../editorial/editorial-state.js';
 import {
   ARTICLE_LOCALE,
   draftSnapshot,
+  FINGERPRINT_SELECT,
   findOwnDraft,
   loadArticleDetail,
   lockOwnDraft,
@@ -21,7 +22,7 @@ import {
   type ArticleDetail,
   type DraftRow,
 } from './article-access.js';
-import { snapshotHash, type DraftSource } from './article-draft.js';
+import { sameSnapshot, snapshotFingerprint, type DraftSource } from './article-draft.js';
 import type { ArticleContentType } from './dto.js';
 import { readingMinutes, type RichTextDoc } from './rich-text.js';
 
@@ -39,6 +40,8 @@ export type RevisionDetail = RevisionSummary & {
   slug: string | null;
   content: RichTextDoc;
   coverUrl: string | null;
+  coverAlt: string;
+  coverCredit: string;
   readingMinutes: number;
   seoTitle: string;
   seoDescription: string;
@@ -132,6 +135,8 @@ export class ArticleRevisionService {
       slug: revision.slug,
       content: revision.content as unknown as RichTextDoc,
       coverUrl: mediaUrl(revision.coverAssetId),
+      coverAlt: revision.coverAlt,
+      coverCredit: revision.coverCredit,
       readingMinutes: readingMinutes(revision.wordCount),
       seoTitle: revision.seoTitle,
       seoDescription: revision.seoDescription,
@@ -206,6 +211,8 @@ export class ArticleRevisionService {
           subtitle: revision.subtitle,
           content: revision.content as Prisma.InputJsonValue,
           coverAssetId: revision.coverAssetId,
+          coverAlt: revision.coverAlt,
+          coverCredit: revision.coverCredit,
           categoryId: revision.categoryId,
           seoTitle: revision.seoTitle,
           seoDescription: revision.seoDescription,
@@ -253,13 +260,13 @@ export class ArticleRevisionService {
     keepId?: string,
   ): Promise<Checkpoint> {
     const snapshot = draftSnapshot(draft);
-    const hash = snapshotHash(snapshot);
+    const fingerprint = snapshotFingerprint(snapshot);
     const latest = await tx.articleRevision.findFirst({
       where: { localeId: draft.localeId },
       orderBy: { version: 'desc' },
-      select: { ...SUMMARY, contentHash: true },
+      select: { ...SUMMARY, ...FINGERPRINT_SELECT },
     });
-    if (latest && latest.contentHash === hash) {
+    if (latest && sameSnapshot(latest, fingerprint)) {
       const { id, version, title, wordCount, createdAt } = latest;
       return { created: false, revision: { id, version, title, wordCount, createdAt }, pruned: [] };
     }
@@ -273,13 +280,15 @@ export class ArticleRevisionService {
         slug: snapshot.slug,
         content: snapshot.content as unknown as Prisma.InputJsonValue,
         coverAssetId: snapshot.coverAssetId,
+        coverAlt: snapshot.coverAlt,
+        coverCredit: snapshot.coverCredit,
         categoryId: snapshot.categoryId,
         topicIds: snapshot.topicIds,
         tagIds: snapshot.tagIds,
         seoTitle: snapshot.seoTitle,
         seoDescription: snapshot.seoDescription,
         wordCount: draft.wordCount,
-        contentHash: hash,
+        contentHash: fingerprint.contentHash,
         createdById: userId,
         sources: { create: snapshot.sources.map((source, position) => ({ ...source, position })) },
         media: { create: draft.media.map(({ assetId }) => ({ assetId })) },

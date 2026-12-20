@@ -397,6 +397,12 @@ export function EditorialReview({ submissionId }: { submissionId: string }) {
             </SectionCard>
           ) : null}
 
+          {detail.status === 'APPROVED' && !canPublish ? (
+            <SectionCard title={t('publish')}>
+              <Alert tone="info">{t('noPublishRights')}</Alert>
+            </SectionCard>
+          ) : null}
+
           {showPublish ? (
             <SectionCard title={t('publish')}>
               <p className="mb-4 text-sm text-muted">{t('publishBody')}</p>

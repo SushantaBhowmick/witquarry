@@ -7,7 +7,7 @@ import { RichTextError, normalizeDocument, safeUrl, type RichTextDoc } from './r
 
 export type DraftSource = { title: string; url: string; notes: string };
 
-/** Everything a revision snapshots. Cover alt text and credit belong to the image itself. */
+/** Everything a revision snapshots. */
 export type DraftSnapshot = {
   contentType: ArticleContentType;
   title: string;
@@ -15,6 +15,8 @@ export type DraftSnapshot = {
   slug: string | null;
   content: RichTextDoc;
   coverAssetId: string | null;
+  coverAlt: string;
+  coverCredit: string;
   categoryId: string | null;
   topicIds: string[];
   tagIds: string[];
@@ -26,9 +28,10 @@ export type DraftSnapshot = {
 export type NormalizedDraft = DraftSnapshot & {
   imageIds: string[];
   wordCount: number;
-  coverAlt: string;
-  coverCredit: string;
 };
+
+/** What decides whether a draft and a stored version are the same. */
+export type SnapshotFingerprint = { contentHash: string; coverAlt: string; coverCredit: string };
 
 /** Validates and normalizes a draft. Incomplete drafts are fine; malformed ones are not. */
 export function normalizeDraft(input: ArticleDraftDto): NormalizedDraft {
@@ -86,6 +89,9 @@ export function normalizeDraft(input: ArticleDraftDto): NormalizedDraft {
     slug,
     content: document.doc,
     coverAssetId: input.coverAssetId?.toLowerCase() ?? null,
+    // Text about a cover means nothing without one.
+    coverAlt: input.coverAssetId ? coverAlt : '',
+    coverCredit: input.coverAssetId ? coverCredit : '',
     categoryId: input.categoryId?.toLowerCase() ?? null,
     topicIds,
     tagIds,
@@ -94,14 +100,23 @@ export function normalizeDraft(input: ArticleDraftDto): NormalizedDraft {
     sources,
     imageIds: document.imageIds,
     wordCount: document.wordCount,
-    coverAlt,
-    coverCredit,
   };
 }
 
-/** Stable fingerprint of a snapshot, independent of key order and selection order. */
+export function snapshotFingerprint(snapshot: DraftSnapshot): SnapshotFingerprint {
+  return { contentHash: snapshotHash(snapshot), coverAlt: snapshot.coverAlt, coverCredit: snapshot.coverCredit };
+}
+
+export function sameSnapshot(a: SnapshotFingerprint, b: SnapshotFingerprint): boolean {
+  return a.contentHash === b.contentHash && a.coverAlt === b.coverAlt && a.coverCredit === b.coverCredit;
+}
+
+/**
+ * Stable hash of a snapshot, independent of key order and selection order. Cover text is
+ * left out (see SnapshotFingerprint) so hashes stored before it was snapshotted stay valid.
+ */
 export function snapshotHash(snapshot: DraftSnapshot): string {
-  const canonical: DraftSnapshot = {
+  const canonical: Omit<DraftSnapshot, 'coverAlt' | 'coverCredit'> = {
     contentType: snapshot.contentType,
     title: snapshot.title,
     subtitle: snapshot.subtitle,

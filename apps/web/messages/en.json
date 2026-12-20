@@ -1067,6 +1067,7 @@
     "selfApprovalReasonHint": "At least 20 characters.",
     "ownArticleBlocked": "This is your own article. Another editor needs to review it.",
     "noDecisionRights": "You can read this submission but can't record review decisions.",
+    "noPublishRights": "Approved and waiting for a publisher. You can't publish articles.",
     "resolved": "This submission is {status}.",
     "publishProblemsTitle": "Can't be published yet",
     "conflictTitle": "This submission changed",

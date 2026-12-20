@@ -1,4 +1,5 @@
 import type { Prisma } from '@witquarry/database';
+import { sameSnapshot, type SnapshotFingerprint } from '../articles/article-draft.js';
 import type { AuditService } from '../auth/audit.service.js';
 import type { DbClient } from '../auth/catalog.js';
 import { authError } from '../auth/http.js';
@@ -118,7 +119,7 @@ export function publicationStatus(locale: Pick<EditorialLocale, 'publishedRevisi
 export async function loadEditorialSummary(
   db: DbClient,
   locale: EditorialLocale,
-  draftHash: string,
+  draft: SnapshotFingerprint,
 ): Promise<EditorialSummary> {
   const [latest, published] = await Promise.all([
     db.editorialSubmission.findFirst({
@@ -137,7 +138,7 @@ export async function loadEditorialSummary(
     locale.publishedRevisionId
       ? db.articleRevision.findUnique({
           where: { id: locale.publishedRevisionId },
-          select: { version: true, contentHash: true },
+          select: { version: true, contentHash: true, coverAlt: true, coverCredit: true },
         })
       : null,
   ]);
@@ -160,7 +161,7 @@ export async function loadEditorialSummary(
       publishedAt: locale.publishedAt,
       publishedVersion: published?.version ?? null,
       slugLocked: locale.firstPublishedAt !== null,
-      hasUnpublishedChanges: published !== null && published.contentHash !== draftHash,
+      hasUnpublishedChanges: published !== null && !sameSnapshot(published, draft),
     },
   };
 }

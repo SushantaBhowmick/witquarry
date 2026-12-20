@@ -1,11 +1,12 @@
 import { randomUUID } from 'node:crypto';
-import { rm } from 'node:fs/promises';
+import { readdir, rm } from 'node:fs/promises';
 import { TOTP, URI } from 'otpauth';
 import sharp from 'sharp';
 import request from 'supertest';
 import { Test } from '@nestjs/testing';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { AppModule } from '../src/app.module.js';
+import { seedAccessCatalog } from '../src/auth/catalog.js';
 import { MailerService } from '../src/auth/mailer.service.js';
 import { RateLimitService } from '../src/auth/rate-limit.service.js';
 import { CREATOR_TERMS_VERSION } from '../src/authors/terms.js';
@@ -185,6 +186,212 @@ describe('Editorial review and publishing', () => {
     expect(await prisma.client.editorialDecision.count()).toBe(0);
   });
 
+  it('separates reviewing from publishing, combines both roles, and keeps owner control', async () => {
+    const fixture = await taxonomy();
+    const writer = await author('roles-writer@example.com', 'roles-writer');
+    const editor = await staff('roles-editor@example.com', 'EDITOR');
+    const publisher = await staff('roles-publisher@example.com', 'PUBLISHER');
+    const desk = await staff('roles-desk@example.com', 'EDITOR', 'PUBLISHER');
+    const owner = await staff('roles-owner@example.com', 'OWNER');
+    const unpublish = (agent: Agent, item: { articleId: string; revisionId: string }) =>
+      mutate(agent, 'post', `${ADMIN}/articles/${item.articleId}/unpublish`, {
+        revisionId: item.revisionId,
+        reason: 'Checking role separation',
+        confirm: true,
+      });
+
+    const first = await submitReady(writer, fixture, 'roles-first');
+    await approve(editor, first);
+    const refused = await mutate(editor, 'post', `${ADMIN}/submissions/${first.id}/publish`, { revisionId: first.revisionId });
+    expect(refused.status).toBe(403);
+    await publishSubmission(publisher, first);
+    expect((await unpublish(editor, first)).status).toBe(403);
+    await editor.get(`${ADMIN}/articles/${first.articleId}/history`).expect(200);
+    expect((await unpublish(publisher, first)).status).toBe(200);
+
+    const second = await submitReady(writer, fixture, 'roles-second');
+    await approve(desk, second);
+    await publishSubmission(desk, second);
+    expect((await unpublish(desk, second)).status).toBe(200);
+
+    const third = await submitReady(writer, fixture, 'roles-third');
+    await approve(owner, third);
+    await publishSubmission(owner, third);
+    expect((await unpublish(owner, third)).status).toBe(200);
+
+    const editorPermissions = (await editor.get('/api/v1/auth/me').expect(200)).body.data.permissions as string[];
+    expect(editorPermissions).toEqual(expect.arrayContaining(['article.review', 'article.approve', 'article.changes.request']));
+    expect(editorPermissions).not.toContain('article.publish');
+    expect(editorPermissions).not.toContain('article.unpublish');
+  });
+
+  it('applies default role permissions on startup without dropping permissions added by hand', async () => {
+    const role = await prisma.client.role.findUniqueOrThrow({ where: { key: 'EDITOR' } });
+    const publish = await prisma.client.permission.findUniqueOrThrow({ where: { key: 'article.publish' } });
+    const custom = await prisma.client.permission.create({
+      data: { key: 'e2e.custom.permission', description: 'Added by hand' },
+    });
+    try {
+      await prisma.client.rolePermission.createMany({
+        data: [
+          { roleId: role.id, permissionId: publish.id },
+          { roleId: role.id, permissionId: custom.id },
+        ],
+      });
+      await seedAccessCatalog(prisma.client);
+      const keys = (
+        await prisma.client.rolePermission.findMany({ where: { roleId: role.id }, include: { permission: true } })
+      ).map((link) => link.permission.key);
+      expect(keys).toContain('e2e.custom.permission');
+      expect(keys).toContain('article.approve');
+      expect(keys).not.toContain('article.publish');
+    } finally {
+      await prisma.client.rolePermission.deleteMany({ where: { permissionId: custom.id } });
+      await prisma.client.permission.delete({ where: { id: custom.id } });
+    }
+  });
+
+  it('keeps cover text with each version instead of on the shared image', async () => {
+    const fixture = await taxonomy();
+    const writer = await author('cover@example.com', 'cover-writer');
+    const desk = await staff('cover-desk@example.com', 'EDITOR', 'PUBLISHER');
+    const original = { coverAlt: 'Waves on a rocky shore', coverCredit: 'Photo: Coastal Survey' };
+    const article = await readyArticle(writer, fixture, 'cover-text', original);
+    const path = `${ARTICLES}/${article.id}`;
+    const live = async () => (await desk.get(`${ADMIN}/articles/${article.id}/published`).expect(200)).body.data;
+
+    expect((await mutate(writer, 'post', `${path}/submit`, { lockVersion: 0 })).status).toBe(200);
+    const v1 = await latestSubmission(article.id);
+    await approve(desk, v1);
+    await publishSubmission(desk, v1);
+    expect((await live()).cover).toMatchObject({ alt: original.coverAlt, credit: original.coverCredit });
+
+    const coverId = covers.get('cover-text') as string;
+    const assetBefore = await prisma.client.mediaAsset.findUniqueOrThrow({ where: { id: coverId } });
+    const assetCount = await prisma.client.mediaAsset.count();
+    const files = await storedFiles();
+
+    // Changing only the cover text is a real change, but never touches the live version or the image.
+    const edited = { coverAlt: 'Low tide at dawn', coverCredit: 'Photo: Mira Stone' };
+    expect((await save(writer, article.id, 0, readyBody(fixture, 'cover-text', edited))).status).toBe(200);
+    const mine = (await writer.get(path)).body.data;
+    expect(mine.draft).toMatchObject(edited);
+    expect(mine.changedSinceRevision).toBe(true);
+    expect(mine.editorial.publication.hasUnpublishedChanges).toBe(true);
+    expect((await live()).cover).toMatchObject({ alt: original.coverAlt, credit: original.coverCredit });
+    expect(await prisma.client.mediaAsset.findUniqueOrThrow({ where: { id: coverId } })).toEqual(assetBefore);
+    expect(await prisma.client.mediaAsset.count()).toBe(assetCount);
+    expect(await storedFiles()).toEqual(files);
+
+    expect((await mutate(writer, 'post', `${path}/submit`, { lockVersion: 1 })).status).toBe(200);
+    const v2 = await latestSubmission(article.id);
+    const review = (await desk.get(`${ADMIN}/submissions/${v2.id}`).expect(200)).body.data;
+    expect(review.revision.cover).toMatchObject({ alt: edited.coverAlt, credit: edited.coverCredit });
+    await approve(desk, v2);
+
+    // Editing only the cover text of an approved draft withdraws the approval.
+    const final = { coverAlt: 'Low tide at dawn on the north coast', coverCredit: 'Photo: Mira Stone' };
+    expect((await save(writer, article.id, 1, readyBody(fixture, 'cover-text', final))).status).toBe(200);
+    expect((await prisma.client.editorialSubmission.findUniqueOrThrow({ where: { id: v2.id } })).status).toBe('SUPERSEDED');
+
+    expect((await mutate(writer, 'post', `${path}/submit`, { lockVersion: 2 })).status).toBe(200);
+    const v3 = await latestSubmission(article.id);
+    await approve(desk, v3);
+    await publishSubmission(desk, v3);
+    expect(await live()).toMatchObject({ version: 3, cover: { alt: final.coverAlt, credit: final.coverCredit } });
+    const unchanged = await mutate(writer, 'post', `${path}/submit`, { lockVersion: 2 });
+    expect(unchanged.body.error.code).toBe('NO_CHANGES');
+
+    const first = (await writer.get(`${path}/revisions/${v1.revisionId}`).expect(200)).body.data;
+    expect(first).toMatchObject({ version: 1, ...original });
+    const orphans = (await findOrphans(prisma.client, new Date(Date.now() + 60 * 86_400_000))).map((asset) => asset.id);
+    expect(orphans).not.toContain(coverId);
+    expect(await storedFiles()).toEqual(files);
+  });
+
+  it('restores a version with its own cover text and keeps inline image text per version', async () => {
+    const fixture = await taxonomy();
+    const writer = await author('restore-cover@example.com', 'restore-cover');
+    const desk = await staff('restore-desk@example.com', 'EDITOR', 'PUBLISHER');
+    const image = (await upload(writer, 'ARTICLE_IMAGE')).body.data as { id: string };
+    const withImage = (alt: string, credit: string) => ({
+      type: 'doc',
+      content: [...words(220).content, { type: 'image', attrs: { assetId: image.id, alt, caption: 'Tide gauge', credit } }],
+    });
+    const imageAttrs = (content: { content: Array<{ type: string; attrs?: Body }> }) =>
+      content.content.find((node) => node.type === 'image')?.attrs;
+    const article = await readyArticle(writer, fixture, 'restore-cover', { content: withImage('A tide gauge at noon', 'NOAA') });
+    const path = `${ARTICLES}/${article.id}`;
+    expect((await mutate(writer, 'post', `${path}/submit`, { lockVersion: 0 })).status).toBe(200);
+    const v1 = await latestSubmission(article.id);
+    await approve(desk, v1);
+    await publishSubmission(desk, v1);
+
+    const changed = {
+      coverAlt: 'Harbour at high tide',
+      coverCredit: 'Photo: Dana Reed',
+      content: withImage('The same gauge at dusk', 'Dana Reed'),
+    };
+    expect((await save(writer, article.id, 0, readyBody(fixture, 'restore-cover', changed))).status).toBe(200);
+    const live = (await desk.get(`${ADMIN}/articles/${article.id}/published`).expect(200)).body.data;
+    expect(imageAttrs(live.content)).toMatchObject({ alt: 'A tide gauge at noon', credit: 'NOAA' });
+    expect(live.cover.alt).toBe('Waves on a rocky shore');
+
+    const restored = await mutate(writer, 'post', `${path}/revisions/${v1.revisionId}/restore`, { lockVersion: 1 });
+    expect(restored.status).toBe(200);
+    expect(restored.body.data.draft).toMatchObject({ coverAlt: 'Waves on a rocky shore', coverCredit: '' });
+    expect(imageAttrs(restored.body.data.draft.content)).toMatchObject({ alt: 'A tide gauge at noon', credit: 'NOAA' });
+
+    // The edited text was kept as its own version before restoring.
+    const saved = (await writer.get(`${path}/revisions`)).body.data as Array<{ id: string; version: number }>;
+    const v2 = saved.find((item) => item.version === 2) as { id: string };
+    const version2 = (await writer.get(`${path}/revisions/${v2.id}`).expect(200)).body.data;
+    expect(version2).toMatchObject({ coverAlt: 'Harbour at high tide', coverCredit: 'Photo: Dana Reed' });
+    expect(imageAttrs(version2.content)).toMatchObject({ alt: 'The same gauge at dusk', credit: 'Dana Reed' });
+  });
+
+  it('pages and filters the editorial queue', async () => {
+    const fixture = await taxonomy();
+    const technology = await prisma.client.category.create({
+      data: { slug: 'technology', translations: { create: { locale: 'en', name: 'Technology', description: '' } } },
+    });
+    const mira = await author('queue-mira@example.com', 'queue-mira');
+    const dana = await author('queue-dana@example.com', 'queue-dana');
+    const editor = await staff('queue-editor@example.com', 'EDITOR');
+    const first = await submitReady(mira, fixture, 'queue-one');
+    const rejected = await submitReady(mira, fixture, 'queue-two');
+    const energy = await readyArticle(dana, fixture, 'queue-three', { title: 'Tidal energy in practice', categoryId: technology.id });
+    expect((await mutate(dana, 'post', `${ARTICLES}/${energy.id}/submit`, { lockVersion: 0 })).status).toBe(200);
+    const third = await latestSubmission(energy.id);
+    await mutate(editor, 'post', `${ADMIN}/submissions/${rejected.id}/reject`, { revisionId: rejected.revisionId, feedback: FEEDBACK });
+    const list = async (query: string) => (await editor.get(`${ADMIN}/submissions?${query}`).expect(200)).body;
+    const ids = (body: { data: Array<{ id: string }> }) => body.data.map((item) => item.id);
+
+    const page1 = await list('status=all&pageSize=2');
+    const page2 = await list('status=all&pageSize=2&page=2');
+    expect(page1.meta).toMatchObject({ page: 1, pageSize: 2, total: 3, counts: { IN_REVIEW: 2, REJECTED: 1, all: 3 } });
+    expect(ids(page2)).toHaveLength(1);
+    expect(new Set([...ids(page1), ...ids(page2)])).toEqual(new Set([first.id, rejected.id, third.id]));
+    expect(ids(await list('status=all&pageSize=2&page=3'))).toEqual([]);
+
+    expect(ids(await list('status=REJECTED'))).toEqual([rejected.id]);
+    expect(ids(await list(`categoryId=${technology.id}`))).toEqual([third.id]);
+    expect(ids(await list('status=all&q=queue-dana'))).toEqual([third.id]);
+    expect(ids(await list('status=all&q=Tidal%20energy'))).toEqual([third.id]);
+    const danaProfile = await prisma.client.authorProfile.findUniqueOrThrow({ where: { username: 'queue-dana' } });
+    expect(ids(await list(`status=all&authorId=${danaProfile.id}`))).toEqual([third.id]);
+    expect(ids(await list('status=all&sort=newest'))[0]).toBe(third.id);
+    expect(ids(await list('status=all&sort=oldest'))[0]).toBe(first.id);
+    const today = new Date().toISOString().slice(0, 10);
+    expect((await list(`status=all&from=${today}&to=${today}`)).meta.total).toBe(3);
+    expect((await list('status=all&to=2000-01-01')).meta.total).toBe(0);
+
+    const combined = await list(`status=IN_REVIEW&categoryId=${fixture.categoryId}&q=queue-mira&pageSize=1`);
+    expect([combined.meta.total, ids(combined)]).toEqual([1, [first.id]]);
+    await editor.get(`${ADMIN}/submissions?pageSize=0`).expect(400);
+    await editor.get(`${ADMIN}/submissions?status=LIVE`).expect(400);
+  });
+
   it('returns feedback, accepts a revised resubmission, approves without publishing, then publishes', async () => {
     const fixture = await taxonomy();
     const writer = await author('flow@example.com', 'flow-writer');
@@ -350,7 +557,7 @@ describe('Editorial review and publishing', () => {
   it('publishes only approved versions of authors who may publish, and never reactivates a suspended author', async () => {
     const fixture = await taxonomy();
     const writer = await author('suspend@example.com', 'suspend-writer');
-    const editor = await staff('suspend-editor@example.com', 'EDITOR');
+    const editor = await staff('suspend-editor@example.com', 'EDITOR', 'PUBLISHER');
     const submission = await submitReady(writer, fixture, 'suspended-piece');
     const publish = () =>
       mutate(editor, 'post', `${ADMIN}/submissions/${submission.id}/publish`, { revisionId: submission.revisionId });
@@ -370,7 +577,7 @@ describe('Editorial review and publishing', () => {
   it('keeps the live version while a published article is edited, and invalidates approvals on edit', async () => {
     const fixture = await taxonomy();
     const writer = await author('update@example.com', 'update-writer');
-    const editor = await staff('update-editor@example.com', 'EDITOR');
+    const editor = await staff('update-editor@example.com', 'EDITOR', 'PUBLISHER');
     const v1 = await submitReady(writer, fixture, 'living-article');
     await approve(editor, v1);
     await publishSubmission(editor, v1);
@@ -412,8 +619,8 @@ describe('Editorial review and publishing', () => {
   it('lets only one of two concurrent decisions or publications succeed', async () => {
     const fixture = await taxonomy();
     const writer = await author('race@example.com', 'race-writer');
-    const editor = await staff('race-editor@example.com', 'EDITOR');
-    const second = await staff('race-editor2@example.com', 'EDITOR');
+    const editor = await staff('race-editor@example.com', 'EDITOR', 'PUBLISHER');
+    const second = await staff('race-editor2@example.com', 'EDITOR', 'PUBLISHER');
     const submission = await submitReady(writer, fixture, 'race-piece');
 
     const decisions = await Promise.all([
@@ -442,7 +649,7 @@ describe('Editorial review and publishing', () => {
   it('unpublishes with a confirmed reason and keeps history', async () => {
     const fixture = await taxonomy();
     const writer = await author('unpublish@example.com', 'unpublish-writer');
-    const editor = await staff('unpublish-editor@example.com', 'EDITOR');
+    const editor = await staff('unpublish-editor@example.com', 'EDITOR', 'PUBLISHER');
     const submission = await submitReady(writer, fixture, 'retracted-piece');
     await approve(editor, submission);
     await publishSubmission(editor, submission);
@@ -472,7 +679,7 @@ describe('Editorial review and publishing', () => {
     // Retention is 5 in tests.
     const fixture = await taxonomy();
     const writer = await author('retention@example.com', 'retention-writer');
-    const editor = await staff('retention-editor@example.com', 'EDITOR');
+    const editor = await staff('retention-editor@example.com', 'EDITOR', 'PUBLISHER');
     const submission = await submitReady(writer, fixture, 'kept-version');
     await approve(editor, submission);
     await publishSubmission(editor, submission);
@@ -656,9 +863,11 @@ describe('Editorial review and publishing', () => {
     return agent;
   }
 
-  async function staff(email: string, role: string): Promise<Agent> {
+  async function staff(email: string, ...roles: string[]): Promise<Agent> {
     const agent = await member(email);
-    await grantRole(email, role);
+    for (const role of roles) {
+      await grantRole(email, role);
+    }
     await enrollMfa(agent);
     return agent;
   }
@@ -697,6 +906,11 @@ describe('Editorial review and publishing', () => {
     const agent = request.agent(server);
     await agent.post('/api/v1/auth/login').set('Origin', ORIGIN).send({ email, password: PASSWORD }).expect(200);
     return agent;
+  }
+
+  /** Every object in the isolated test storage, to prove metadata edits upload nothing. */
+  async function storedFiles(): Promise<string[]> {
+    return (await readdir(localStorageRoot('test'), { recursive: true })).sort();
   }
 
   async function csrfOf(agent: Agent): Promise<string> {

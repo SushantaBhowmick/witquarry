@@ -6,7 +6,13 @@ import { mediaUrl } from '../media/media-url.js';
 import { loadEditorialSummary, lockArticleLocale, type EditorialSummary } from '../editorial/editorial-state.js';
 import { DEFAULT_CONTENT_LOCALE } from '../topics/catalog.js';
 import { toTopicView } from '../topics/topic.service.js';
-import { snapshotHash, type DraftSnapshot, type DraftSource } from './article-draft.js';
+import {
+  sameSnapshot,
+  snapshotFingerprint,
+  type DraftSnapshot,
+  type DraftSource,
+  type SnapshotFingerprint,
+} from './article-draft.js';
 import type { ArticleContentType } from './dto.js';
 import { readingMinutes, type RichTextDoc } from './rich-text.js';
 
@@ -52,7 +58,6 @@ export const DRAFT_INCLUDE = {
       },
     },
   },
-  cover: { select: { altText: true, credit: true } },
   category: { include: { translations: { where: { locale: ARTICLE_LOCALE } } } },
   topics: { select: { topic: { include: { translations: true } } } },
   tags: { select: { tag: { select: { id: true, name: true, isActive: true } } } },
@@ -119,6 +124,8 @@ export function draftSnapshot(draft: DraftRow): DraftSnapshot {
     slug: draft.locale.slug,
     content: draft.content as unknown as RichTextDoc,
     coverAssetId: draft.coverAssetId,
+    coverAlt: draft.coverAlt,
+    coverCredit: draft.coverCredit,
     categoryId: draft.categoryId,
     topicIds: draft.topics.map((item) => item.topic.id),
     tagIds: draft.tags.map((item) => item.tag.id),
@@ -128,13 +135,15 @@ export function draftSnapshot(draft: DraftRow): DraftSnapshot {
   };
 }
 
-export type LatestRevision = { id: string; version: number; createdAt: Date; contentHash: string };
+export const FINGERPRINT_SELECT = { contentHash: true, coverAlt: true, coverCredit: true } as const;
+
+export type LatestRevision = { id: string; version: number; createdAt: Date } & SnapshotFingerprint;
 
 export function latestRevision(db: DbClient, localeId: string): Promise<LatestRevision | null> {
   return db.articleRevision.findFirst({
     where: { localeId },
     orderBy: { version: 'desc' },
-    select: { id: true, version: true, createdAt: true, contentHash: true },
+    select: { id: true, version: true, createdAt: true, ...FINGERPRINT_SELECT },
   });
 }
 
@@ -178,7 +187,7 @@ export type ArticleDetail = {
 export async function loadArticleDetail(db: DbClient, draft: DraftRow): Promise<ArticleDetail> {
   const [latest, editorial] = await Promise.all([
     latestRevision(db, draft.localeId),
-    loadEditorialSummary(db, draft.locale, snapshotHash(draftSnapshot(draft))),
+    loadEditorialSummary(db, draft.locale, snapshotFingerprint(draftSnapshot(draft))),
   ]);
   return toArticleDetail(draft, latest, editorial);
 }
@@ -196,8 +205,6 @@ function toArticleDetail(draft: DraftRow, latest: LatestRevision | null, editori
     draft: {
       ...fields,
       coverUrl: mediaUrl(draft.coverAssetId),
-      coverAlt: draft.cover?.altText ?? '',
-      coverCredit: draft.cover?.credit ?? '',
       wordCount: draft.wordCount,
       readingMinutes: readingMinutes(draft.wordCount),
       lockVersion: draft.lockVersion,
@@ -215,7 +222,7 @@ function toArticleDetail(draft: DraftRow, latest: LatestRevision | null, editori
       tags: draft.tags.map(({ tag }) => tag),
     },
     latestRevision: latest ? { id: latest.id, version: latest.version, createdAt: latest.createdAt } : null,
-    changedSinceRevision: !latest || latest.contentHash !== snapshotHash(snapshot),
+    changedSinceRevision: !latest || !sameSnapshot(latest, snapshotFingerprint(snapshot)),
     editorial,
   };
 }

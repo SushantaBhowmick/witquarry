@@ -531,6 +531,8 @@ model MediaAsset {
   width         Int
   height        Int
   status        MediaStatus   @default(PENDING)
+  /// Legacy: article covers kept their text here before M1.3.4.1. Articles now snapshot it
+  /// on the draft and each revision; kept only so nothing stored is lost.
   altText       String?       @db.VarChar(200)
   credit        String?       @db.VarChar(200)
   createdAt     DateTime      @default(now()) @db.Timestamptz(3)
@@ -607,6 +609,9 @@ model DraftWorkspace {
   /// Validated, normalized rich-text document. Never raw HTML.
   content        Json
   coverAssetId   String?  @db.Uuid
+  /// How this article presents its cover; the shared image asset carries no article text.
+  coverAlt       String   @default("") @db.VarChar(200)
+  coverCredit    String   @default("") @db.VarChar(200)
   categoryId     String?  @db.Uuid
   seoTitle       String   @default("") @db.VarChar(70)
   seoDescription String   @default("") @db.VarChar(160)
@@ -680,13 +685,16 @@ model ArticleRevision {
   slug           String?             @db.VarChar(96)
   content        Json
   coverAssetId   String?             @db.Uuid
+  coverAlt       String              @default("") @db.VarChar(200)
+  coverCredit    String              @default("") @db.VarChar(200)
   categoryId     String?             @db.Uuid
   topicIds       String[]            @db.Uuid
   tagIds         String[]            @db.Uuid
   seoTitle       String              @db.VarChar(70)
   seoDescription String              @db.VarChar(160)
   wordCount      Int
-  /// SHA-256 of the snapshot, to skip checkpoints when nothing changed.
+  /// SHA-256 of the snapshot except the cover text, which is compared alongside it, so
+  /// hashes stored before cover text was snapshotted stay valid.
   contentHash    String              @db.Char(64)
   createdById    String?             @db.Uuid
   createdAt      DateTime            @default(now()) @db.Timestamptz(3)

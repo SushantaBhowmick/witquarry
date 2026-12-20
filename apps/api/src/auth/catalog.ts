@@ -71,15 +71,13 @@ export const ROLE_DEFINITIONS: Record<
     ],
   },
   EDITOR: {
-    description: 'Editorial staff',
+    description: 'Reviews submissions; cannot publish or unpublish',
     permissions: [
       'article.update.assigned',
       'editorial.queue.read',
       'article.review',
       'article.changes.request',
       'article.approve',
-      'article.publish',
-      'article.unpublish',
       'editorial.history.read',
     ],
   },
@@ -211,6 +209,12 @@ export async function loadAccessProfile(
   return { roles, permissions, privileged: isPrivileged(roles) };
 }
 
+const CATALOG_KEYS = new Set<string>(ALL_PERMISSIONS);
+
+/**
+ * Brings system roles to their default catalog permissions. Links to permissions outside the
+ * catalog were added by hand and are left alone.
+ */
 export async function seedAccessCatalog(db: PrismaClient): Promise<void> {
   for (const permission of PERMISSIONS) {
     await db.permission.upsert({
@@ -234,7 +238,7 @@ export async function seedAccessCatalog(db: PrismaClient): Promise<void> {
     });
 
     for (const link of current) {
-      if (!desired.has(link.permission.key)) {
+      if (CATALOG_KEYS.has(link.permission.key) && !desired.has(link.permission.key)) {
         await db.rolePermission.delete({
           where: {
             roleId_permissionId: {

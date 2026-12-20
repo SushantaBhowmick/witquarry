@@ -9,7 +9,6 @@ import type { ReadinessInput } from './readiness.js';
 export const REVISION_CONTENT_INCLUDE = {
   sources: { orderBy: { position: 'asc' }, select: { title: true, url: true, notes: true } },
   media: { select: { assetId: true } },
-  cover: { select: { altText: true, credit: true } },
   category: {
     select: {
       id: true,
@@ -65,6 +64,7 @@ export function revisionReadinessInput(revision: RevisionContentRow): ReadinessI
     slug: revision.slug,
     content: revision.content as unknown as RichTextDoc,
     coverAssetId: revision.coverAssetId,
+    coverAlt: revision.coverAlt,
     categoryId: revision.categoryId,
     topicIds: revision.topicIds,
     tagIds: revision.tagIds,

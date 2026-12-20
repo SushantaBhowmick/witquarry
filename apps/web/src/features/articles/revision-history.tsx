@@ -183,8 +183,19 @@ export function RevisionHistory({
                     ) : null}
                   </dl>
                   {selected.coverUrl ? (
-                    // eslint-disable-next-line @next/next/no-img-element -- private media is served by the API with session cookies
-                    <img src={selected.coverUrl} alt="" className="mt-4 aspect-[16/9] w-full rounded-md object-cover" />
+                    <figure className="mt-4">
+                      {/* eslint-disable-next-line @next/next/no-img-element -- private media is served by the API with session cookies */}
+                      <img
+                        src={selected.coverUrl}
+                        alt={selected.coverAlt}
+                        className="aspect-[16/9] w-full rounded-md object-cover"
+                      />
+                      {selected.coverCredit ? (
+                        <figcaption className="mt-2 text-center text-[0.8125rem] text-subtle">
+                          {selected.coverCredit}
+                        </figcaption>
+                      ) : null}
+                    </figure>
                   ) : null}
                   <ArticleRenderer doc={selected.content} className="mt-5 text-[1.0625rem]" />
                 </article>

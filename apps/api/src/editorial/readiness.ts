@@ -20,6 +20,7 @@ export type ReadinessInput = {
   slug: string | null;
   content: RichTextDoc;
   coverAssetId: string | null;
+  coverAlt: string;
   categoryId: string | null;
   topicIds: string[];
   tagIds: string[];
@@ -84,7 +85,7 @@ export async function readinessProblems(
     db.tag.count({ where: { id: { in: input.tagIds }, isActive: true } }),
     db.mediaAsset.findMany({
       where: { id: { in: input.mediaIds } },
-      select: { id: true, ownerId: true, status: true, purpose: true, altText: true },
+      select: { id: true, ownerId: true, status: true, purpose: true },
     }),
   ]);
   if (!input.categoryId) {
@@ -99,7 +100,7 @@ export async function readinessProblems(
     add('tagIds', 'UNAVAILABLE');
   }
 
-  const usable = new Map(
+  const usable = new Set(
     media
       .filter(
         (asset) =>
@@ -107,13 +108,13 @@ export async function readinessProblems(
           asset.status === 'READY' &&
           (ARTICLE_MEDIA_PURPOSES as readonly string[]).includes(asset.purpose),
       )
-      .map((asset) => [asset.id, asset]),
+      .map((asset) => asset.id),
   );
   if (!input.coverAssetId) {
     add('coverAssetId', 'REQUIRED');
   } else if (!usable.has(input.coverAssetId)) {
     add('coverAssetId', 'UNAVAILABLE');
-  } else if (!usable.get(input.coverAssetId)?.altText?.trim()) {
+  } else if (!input.coverAlt.trim()) {
     add('coverAlt', 'REQUIRED');
   }
   if (input.mediaIds.some((id) => id !== input.coverAssetId && !usable.has(id))) {

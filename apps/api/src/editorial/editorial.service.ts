@@ -3,6 +3,7 @@ import { Prisma } from '@witquarry/database';
 import {
   ARTICLE_LOCALE,
   draftSnapshot,
+  FINGERPRINT_SELECT,
   findOwnDraft,
   loadArticleDetail,
   lockOwnDraft,
@@ -12,7 +13,7 @@ import {
   type ArticleDetail,
   type DraftRow,
 } from '../articles/article-access.js';
-import { snapshotHash } from '../articles/article-draft.js';
+import { sameSnapshot, snapshotFingerprint } from '../articles/article-draft.js';
 import { ArticleRevisionService } from '../articles/article-revision.service.js';
 import type { RichTextDoc } from '../articles/rich-text.js';
 import { AuditService } from '../auth/audit.service.js';
@@ -98,9 +99,9 @@ export class EditorialService {
         if (draft.locale.publishedRevisionId) {
           const live = await tx.articleRevision.findUniqueOrThrow({
             where: { id: draft.locale.publishedRevisionId },
-            select: { contentHash: true },
+            select: FINGERPRINT_SELECT,
           });
-          if (live.contentHash === snapshotHash(draftSnapshot(draft))) {
+          if (sameSnapshot(live, snapshotFingerprint(draftSnapshot(draft)))) {
             throw authError(409, 'NO_CHANGES', 'This version is already published. Make a change before submitting.');
           }
         }
@@ -225,6 +226,7 @@ function draftReadinessInput(draft: DraftRow): ReadinessInput {
     slug: snapshot.slug,
     content: snapshot.content as RichTextDoc,
     coverAssetId: snapshot.coverAssetId,
+    coverAlt: snapshot.coverAlt,
     categoryId: snapshot.categoryId,
     topicIds: snapshot.topicIds,
     tagIds: snapshot.tagIds,
