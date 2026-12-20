@@ -7,6 +7,7 @@ import { ResponseInterceptor } from './common/response.js';
 import { createValidationPipe } from './common/validation.js';
 import { DatabaseModule } from './database/database.module.js';
 import { HealthModule } from './health/health.module.js';
+import { ArticlesModule } from './articles/articles.module.js';
 import { AuthModule } from './auth/auth.module.js';
 import { MediaModule } from './media/media.module.js';
 import { ProfilesModule } from './profiles.module.js';
@@ -21,6 +22,7 @@ import { TaxonomyModule } from './taxonomy/taxonomy.module.js';
     MediaModule,
     ProfilesModule,
     TaxonomyModule,
+    ArticlesModule,
   ],
   providers: [
     {

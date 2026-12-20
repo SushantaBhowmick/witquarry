@@ -101,6 +101,16 @@ export class CategoryService {
     return new ResponseEnvelope(rows.map(toView), { page, pageSize, total });
   }
 
+  /** Every enabled category, for pickers. The catalog is small and editorially curated. */
+  async listActive(): Promise<CategoryView[]> {
+    const rows = await this.prisma.client.category.findMany({
+      where: { isActive: true },
+      include: WITH_TRANSLATIONS,
+      orderBy: [{ displayOrder: 'asc' }, { slug: 'asc' }],
+    });
+    return rows.map(toView);
+  }
+
   async detail(id: string): Promise<CategoryDetail> {
     const row = await this.prisma.client.category.findUnique({
       where: { id },

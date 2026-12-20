@@ -62,6 +62,7 @@ describe('validateEnv', () => {
       mediaUserQuotaBytes: 25 * 1024 * 1024,
       mediaTotalQuotaBytes: 5 * 1024 * 1024 * 1024,
       mediaOrphanGraceHours: 24,
+      articleRevisionLimit: 50,
     });
   });
 

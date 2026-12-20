@@ -1,6 +1,6 @@
 'use client';
 
-import { LayoutDashboard, UserRound } from 'lucide-react';
+import { FileText, LayoutDashboard, UserRound } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { useTranslations } from 'next-intl';
 import { AppShell } from '@/components/layouts/app-shell';
@@ -20,6 +20,7 @@ export default function CreatorLayout({ children }: { children: ReactNode }) {
           title={t('creator')}
           links={[
             { href: '/creator', label: t('dashboard'), icon: LayoutDashboard },
+            { href: '/creator/articles', label: t('articles'), icon: FileText },
             { href: '/creator/profile', label: t('creatorProfile'), icon: UserRound },
           ]}
         >

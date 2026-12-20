@@ -21,5 +21,6 @@ import { TopicService } from './topics/topic.service.js';
     AuthorAdminController,
   ],
   providers: [TopicService, ReaderPreferenceService, AuthorService, AuthorAdminService],
+  exports: [TopicService],
 })
 export class ProfilesModule {}

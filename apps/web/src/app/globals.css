@@ -254,4 +254,118 @@
     text-transform: uppercase;
     color: var(--primary);
   }
+
+  /* Long-form article typography, shared by the editor and every reading view. */
+  .article-prose {
+    font-family: var(--font-newsreader), ui-serif, Georgia, serif;
+    font-size: 1.1875rem;
+    line-height: 1.75;
+    color: var(--foreground);
+    overflow-wrap: break-word;
+  }
+  .article-prose > * + * {
+    margin-top: 1.15em;
+  }
+  .article-prose h2,
+  .article-prose h3,
+  .article-prose h4 {
+    font-family: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+    font-weight: 650;
+    letter-spacing: -0.01em;
+    line-height: 1.3;
+    margin-top: 1.9em;
+  }
+  .article-prose h2 {
+    font-size: 1.5rem;
+  }
+  .article-prose h3 {
+    font-size: 1.25rem;
+  }
+  .article-prose h4 {
+    font-size: 1.0625rem;
+  }
+  .article-prose a {
+    color: var(--primary);
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+  .article-prose blockquote {
+    border-left: 3px solid var(--primary);
+    padding-left: 1.1em;
+    color: var(--muted);
+    font-style: italic;
+  }
+  .article-prose ul {
+    list-style: disc;
+    padding-left: 1.4em;
+  }
+  .article-prose ol {
+    list-style: decimal;
+    padding-left: 1.4em;
+  }
+  .article-prose li + li,
+  .article-prose li > * + * {
+    margin-top: 0.35em;
+  }
+  .article-prose code {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 0.85em;
+    background: var(--surface-muted);
+    border-radius: var(--wq-radius-sm);
+    padding: 0.1em 0.35em;
+  }
+  .article-prose pre {
+    background: #10232a;
+    color: #e8eef0;
+    border-radius: var(--wq-radius);
+    padding: 1em 1.2em;
+    overflow-x: auto;
+    font-size: 0.9rem;
+    line-height: 1.6;
+  }
+  .article-prose pre code {
+    background: none;
+    padding: 0;
+    color: inherit;
+    font-size: inherit;
+  }
+  .article-prose hr {
+    border: 0;
+    border-top: 1px solid var(--border-strong);
+    margin: 2.2em auto;
+    width: 30%;
+  }
+  .article-prose figure img {
+    width: 100%;
+    height: auto;
+    border-radius: var(--wq-radius);
+    background: var(--surface-muted);
+  }
+  .article-prose figcaption {
+    margin-top: 0.6em;
+    font-family: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+    font-size: 0.8125rem;
+    line-height: 1.5;
+    color: var(--muted);
+    text-align: center;
+  }
+  .article-credit {
+    display: block;
+    color: var(--subtle);
+  }
+  .article-prose .ProseMirror {
+    outline: none;
+    min-height: 50vh;
+  }
+  .article-prose .ProseMirror p.is-editor-empty:first-child::before {
+    content: attr(data-placeholder);
+    float: left;
+    height: 0;
+    color: var(--subtle);
+    pointer-events: none;
+  }
+  .article-prose .ProseMirror figure.ProseMirror-selectednode img {
+    outline: 3px solid var(--primary);
+    outline-offset: 2px;
+  }
 }

@@ -1,12 +1,12 @@
 'use client';
 
-import { FileText, PenLine, Settings } from 'lucide-react';
-import { useState } from 'react';
+import { FileText, PenLine, Plus, Settings } from 'lucide-react';
+import { useEffect, useState } from 'react';
 import { useFormatter, useTranslations } from 'next-intl';
 import { toast } from 'sonner';
 import { Link } from '@/i18n/navigation';
 import { apiRequest } from '@/lib/api/client';
-import type { AuthorProfile } from '@/lib/api/types';
+import type { ArticleListMeta, ArticleSummary, AuthorProfile } from '@/lib/api/types';
 import { useAuth } from '@/lib/auth/provider';
 import { Alert } from '@/components/ui/alert';
 import { Avatar } from '@/components/ui/avatar';
@@ -21,6 +21,79 @@ import { useApiErrorMessage } from '@/features/auth/use-api-error';
 import { TopicIcon } from '@/features/topics/topic-icon';
 import { AUTHOR_STATUS_TONE } from './author-status';
 import { useAuthorProfile } from './use-author-profile';
+
+const RECENT_ARTICLES = 3;
+
+function RecentArticles() {
+  const t = useTranslations('creator');
+  const articles = useTranslations('articles');
+  const editor = useTranslations('articleEditor');
+  const format = useFormatter();
+  const [result, setResult] = useState<{ data: ArticleSummary[]; meta: ArticleListMeta } | null>(null);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    apiRequest<{ data: ArticleSummary[]; meta: ArticleListMeta }>(
+      `/creator/articles?pageSize=${RECENT_ARTICLES}`,
+      { raw: true },
+    )
+      .then(setResult)
+      .catch(() => setFailed(true));
+  }, []);
+
+  return (
+    <SectionCard
+      title={t('articlesTitle')}
+      footer={
+        <div className="flex flex-wrap gap-2">
+          <Button asChild size="sm">
+            <Link href="/creator/articles/new">
+              <Plus aria-hidden />
+              {articles('create')}
+            </Link>
+          </Button>
+          <Button asChild variant="ghost" size="sm">
+            <Link href="/creator/articles">{t('allArticles')}</Link>
+          </Button>
+        </div>
+      }
+    >
+      {failed ? (
+        <p className="text-sm text-muted">{t('articlesUnavailable')}</p>
+      ) : result === null ? (
+        <Skeleton className="h-20 w-full" />
+      ) : result.data.length === 0 ? (
+        <EmptyState
+          icon={FileText}
+          title={t('articlesEmptyTitle')}
+          description={t('articlesEmptyBody')}
+          className="border-0 py-6"
+        />
+      ) : (
+        <>
+          <p className="mb-3 text-sm text-muted">
+            {t('articleCounts', { drafts: result.meta.drafts, archived: result.meta.archived })}
+          </p>
+          <ul className="divide-y divide-border">
+            {result.data.map((article) => (
+              <li key={article.id} className="flex items-center justify-between gap-3 py-2.5">
+                <Link
+                  href={`/creator/articles/${article.id}`}
+                  className="min-w-0 truncate font-medium text-foreground hover:text-primary"
+                >
+                  {article.title || editor('untitled')}
+                </Link>
+                <span className="shrink-0 text-xs text-muted">
+                  {format.dateTime(new Date(article.updatedAt), { dateStyle: 'medium' })}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+    </SectionCard>
+  );
+}
 
 export function CreatorDashboard() {
   const t = useTranslations('creator');
@@ -135,14 +208,7 @@ export function CreatorDashboard() {
 
       <p className="text-sm text-muted">{t(`statusHint.${author.status}`)}</p>
 
-      <SectionCard title={t('articlesTitle')}>
-        <EmptyState
-          icon={FileText}
-          title={t('articlesEmptyTitle')}
-          description={t('articlesEmptyBody')}
-          className="border-0 py-8"
-        />
-      </SectionCard>
+      {usable ? <RecentArticles /> : null}
 
       <div className="grid gap-6 xl:grid-cols-2">
         <SectionCard

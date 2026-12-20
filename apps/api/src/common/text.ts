@@ -10,7 +10,7 @@ export function cleanText(value: unknown, max: number, min = 1): string | null {
   }
 
   const text = value.normalize('NFC').trim().replace(/\s+/gu, ' ');
-  const length = [...text].length;
+  const length = Array.from(text).length;
   return length < min || length > max ? null : text;
 }
 

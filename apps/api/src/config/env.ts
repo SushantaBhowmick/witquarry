@@ -70,6 +70,8 @@ export type AppEnv = {
   mediaUserQuotaBytes: number;
   mediaTotalQuotaBytes: number;
   mediaOrphanGraceHours: number;
+  /** Saved checkpoints kept per article locale; older ones are pruned. */
+  articleRevisionLimit: number;
 };
 
 export function findRepoRoot(
@@ -278,6 +280,14 @@ export function validateEnv(source: Record<string, unknown>): AppEnv {
     24 * 90,
     errors,
   );
+  const articleRevisionLimit = readBoundedInt(
+    source.ARTICLE_REVISION_LIMIT,
+    'ARTICLE_REVISION_LIMIT',
+    50,
+    5,
+    500,
+    errors,
+  );
 
   if (memberIdleSeconds > memberAbsoluteSeconds) {
     errors.push('MEMBER_IDLE_SECONDS cannot exceed MEMBER_ABSOLUTE_SECONDS');
@@ -338,6 +348,7 @@ export function validateEnv(source: Record<string, unknown>): AppEnv {
     mediaUserQuotaBytes,
     mediaTotalQuotaBytes,
     mediaOrphanGraceHours,
+    articleRevisionLimit,
   };
 }
 

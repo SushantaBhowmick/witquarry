@@ -156,10 +156,10 @@ export function PhotoUploader({
     phase === 'uploading' ? t('uploading', { percent: progress }) : phase === 'saving' ? t('processing') : null;
 
   return (
-    <div className="space-y-3">
+    <div className="@container space-y-3">
       <div
         className={cn(
-          'flex flex-col gap-4 rounded-md border border-dashed p-4 transition-colors sm:flex-row sm:items-center',
+          'flex flex-col gap-4 rounded-md border border-dashed p-4 transition-colors @md:flex-row @md:items-center',
           dragging ? 'border-primary bg-primary-soft/40' : 'border-border-strong bg-surface-muted/30',
         )}
         onDragOver={(event) => {
@@ -172,9 +172,9 @@ export function PhotoUploader({
         onDrop={onDrop}
       >
         {variant === 'avatar' ? (
-          <Avatar name={name} src={shown} size="2xl" className="self-center sm:self-auto" />
+          <Avatar name={name} src={shown} size="2xl" className="self-center @md:self-auto" />
         ) : (
-          <div className="grid aspect-[16/9] w-full shrink-0 place-items-center overflow-hidden rounded-md border border-border bg-surface sm:w-48">
+          <div className="grid aspect-[16/9] w-full shrink-0 place-items-center overflow-hidden rounded-md border border-border bg-surface @md:w-48">
             {shown ? (
               // eslint-disable-next-line @next/next/no-img-element -- private media is served by the API with session cookies, which the image optimizer can't forward
               <img src={shown} alt={previewUrl ? t('preview') : ''} className="size-full object-cover" />

@@ -10,5 +10,6 @@ import { TaxonomyController } from './taxonomy.controller.js';
   imports: [AuthModule, MediaModule],
   controllers: [TaxonomyController],
   providers: [CategoryService, TagService],
+  exports: [CategoryService, TagService],
 })
 export class TaxonomyModule {}

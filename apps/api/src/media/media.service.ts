@@ -34,6 +34,15 @@ const KEY_PREFIX: Record<MediaPurpose, string> = {
   USER_AVATAR: 'avatars/users',
   AUTHOR_AVATAR: 'avatars/authors',
   CATEGORY_IMAGE: 'categories',
+  ARTICLE_COVER: 'articles/covers',
+  ARTICLE_IMAGE: 'articles/images',
+};
+
+/** Uploads other than personal photos need the permission of the place they will be used. */
+const UPLOAD_PERMISSION: Partial<Record<MediaPurpose, string>> = {
+  CATEGORY_IMAGE: 'category.manage',
+  ARTICLE_COVER: 'article.create',
+  ARTICLE_IMAGE: 'article.create',
 };
 
 const PROBLEM_STATUS: Record<ImageProblem, number> = {
@@ -71,7 +80,8 @@ export class MediaService {
     purpose: MediaPurpose,
     file: UploadedFile | undefined,
   ): Promise<MediaView> {
-    if (purpose === 'CATEGORY_IMAGE' && !auth.permissions.has('category.manage')) {
+    const permission = UPLOAD_PERMISSION[purpose];
+    if (permission && !auth.permissions.has(permission)) {
       throw authError(403, 'FORBIDDEN', 'You do not have permission to do that');
     }
     if (!file || file.size === 0) {

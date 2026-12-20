@@ -26,13 +26,18 @@ export async function lockAsset(
   return rows[0] ?? null;
 }
 
+/** Every place that may point at an asset: profiles, categories, article drafts and revisions. */
 export async function countReferences(db: DbClient, id: string): Promise<number> {
-  const [users, authors, categories] = await Promise.all([
+  const counts = await Promise.all([
     db.user.count({ where: { avatarAssetId: id } }),
     db.authorProfile.count({ where: { avatarAssetId: id } }),
     db.category.count({ where: { imageAssetId: id } }),
+    db.articleDraftMedia.count({ where: { assetId: id } }),
+    db.articleRevisionMedia.count({ where: { assetId: id } }),
+    db.draftWorkspace.count({ where: { coverAssetId: id } }),
+    db.articleRevision.count({ where: { coverAssetId: id } }),
   ]);
-  return users + authors + categories;
+  return counts.reduce((sum, count) => sum + count, 0);
 }
 
 /**
@@ -80,6 +85,10 @@ export async function findOrphans(
       userAvatars: { none: {} },
       authorAvatars: { none: {} },
       categoryImages: { none: {} },
+      draftUses: { none: {} },
+      revisionUses: { none: {} },
+      draftCovers: { none: {} },
+      revisionCovers: { none: {} },
       OR: [{ status: 'DELETING' }, { updatedAt: { lt: cutoff } }],
     },
     select: { id: true, purpose: true, status: true, bytes: true },

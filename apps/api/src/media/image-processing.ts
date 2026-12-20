@@ -1,6 +1,12 @@
 import sharp, { type Metadata } from 'sharp';
 
-export const MEDIA_PURPOSES = ['USER_AVATAR', 'AUTHOR_AVATAR', 'CATEGORY_IMAGE'] as const;
+export const MEDIA_PURPOSES = [
+  'USER_AVATAR',
+  'AUTHOR_AVATAR',
+  'CATEGORY_IMAGE',
+  'ARTICLE_COVER',
+  'ARTICLE_IMAGE',
+] as const;
 export type MediaPurpose = (typeof MEDIA_PURPOSES)[number];
 
 type ImageRule = { maxBytes: number; square: boolean; edge: number; minEdge: number };
@@ -11,6 +17,8 @@ export const IMAGE_RULES: Record<MediaPurpose, ImageRule> = {
   USER_AVATAR: { maxBytes: 2 * MB, square: true, edge: 512, minEdge: 64 },
   AUTHOR_AVATAR: { maxBytes: 2 * MB, square: true, edge: 512, minEdge: 64 },
   CATEGORY_IMAGE: { maxBytes: 5 * MB, square: false, edge: 1600, minEdge: 200 },
+  ARTICLE_COVER: { maxBytes: 5 * MB, square: false, edge: 1600, minEdge: 200 },
+  ARTICLE_IMAGE: { maxBytes: 5 * MB, square: false, edge: 1600, minEdge: 64 },
 };
 
 /** Decoded size cap so a small compressed file cannot expand into a huge bitmap. */

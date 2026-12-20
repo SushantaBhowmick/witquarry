@@ -26,6 +26,7 @@ export default defineConfig({
       AUTH_REGISTER_LIMIT: '40',
       AUTH_RECOVERY_LIMIT: '40',
       AUTH_MFA_LIMIT: '20',
+      ARTICLE_REVISION_LIMIT: '5',
     },
     hookTimeout: 60_000,
     testTimeout: 30_000,

@@ -200,6 +200,10 @@ export class AppConfigService {
     return this.config.get('mediaOrphanGraceHours', { infer: true });
   }
 
+  get articleRevisionLimit(): number {
+    return this.config.get('articleRevisionLimit', { infer: true });
+  }
+
   get swaggerEnabled(): boolean {
     return this.nodeEnv === 'development';
   }

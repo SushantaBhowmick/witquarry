@@ -13,7 +13,7 @@ export function normalizeFullName(value: unknown): string | null {
   }
 
   const name = value.normalize('NFC').trim().replace(/\s+/gu, ' ');
-  const length = [...name].length;
+  const length = Array.from(name).length;
   if (length < 1 || length > FULL_NAME_MAX_LENGTH || !HAS_LETTER.test(name)) {
     return null;
   }
