@@ -55,7 +55,6 @@ export class MediaController {
     @Res({ passthrough: true }) response: Response,
   ) {
     const image = await this.media.read(user, id);
-    response.setHeader('Cache-Control', 'private, max-age=86400');
     response.setHeader('Content-Disposition', 'inline');
     return new StreamableFile(image.body, { type: image.mimeType, length: image.body.length });
   }

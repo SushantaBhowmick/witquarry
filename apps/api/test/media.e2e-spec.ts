@@ -124,12 +124,25 @@ describe('Media, profile photos and taxonomy', () => {
 
       const read = await owner.get(url).buffer(true).parse(binary).expect(200);
       expect(read.headers['content-type']).toBe('image/webp');
-      expect(read.headers['cache-control']).toBe('private, max-age=86400');
+      expect(read.headers['cache-control']).toBe('private, no-store');
       expect((await sharp(read.body as Buffer).metadata()).format).toBe('webp');
 
-      await other.get(url).expect(404);
-      await request(app.getHttpServer()).get(url).expect(401);
+      const otherRead = await other.get(url).expect(404);
+      const anonymous = await request(app.getHttpServer()).get(url).expect(401);
+      for (const denied of [otherRead, anonymous]) {
+        expect(denied.headers['cache-control']).toBe('private, no-store');
+      }
       await owner.get('/api/v1/media/not-a-uuid').expect(400);
+    });
+
+    it('stops serving a private image once its owner signs out', async () => {
+      const owner = await member('signs-out@example.com');
+      const { url } = (await upload(owner, 'USER_AVATAR', png)).body.data;
+      await owner.get(url).expect(200);
+
+      expect((await mutate(owner, 'post', '/api/v1/auth/logout', {})).status).toBe(200);
+      const after = await owner.get(url).expect(401);
+      expect(after.headers['cache-control']).toBe('private, no-store');
     });
 
     it('limits category images to category managers', async () => {
@@ -419,11 +432,20 @@ describe('Media, profile photos and taxonomy', () => {
       expect(wrong.body.error.code).toBe('MEDIA_UNAVAILABLE');
 
       const second = (await upload(owner.agent, 'CATEGORY_IMAGE', png)).body.data;
+      const { name, description, isActive, displayOrder } = created.body.data;
       const replaced = await mutate(owner.agent, 'patch', `/api/v1/admin/categories/${created.body.data.id}`, {
+        name,
+        description,
+        isActive,
+        displayOrder,
         imageAssetId: second.id,
       });
       expect(replaced.body.data.imageUrl).toBe(second.url);
       expect(await prisma.client.mediaAsset.findUnique({ where: { id: first.id } })).toBeNull();
+      const history = await owner.agent.get(`/api/v1/admin/categories/${created.body.data.id}`).expect(200);
+      expect(history.body.data.history[0].fields).toBe('imageAssetId');
+      const served = await owner.agent.get(second.url).expect(200);
+      expect(served.headers['cache-control']).toBe('private, no-store');
 
       const cleared = await mutate(owner.agent, 'patch', `/api/v1/admin/categories/${created.body.data.id}`, {
         imageAssetId: null,

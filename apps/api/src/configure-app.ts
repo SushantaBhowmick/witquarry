@@ -10,7 +10,8 @@ const JSON_BODY_LIMIT = '100kb';
 /** Article drafts carry a full rich-text document; the service enforces the real content limits. */
 const ARTICLE_BODY_LIMIT = '1mb';
 const ARTICLE_ROUTES = '/api/v1/creator/articles';
-const NO_STORE_ROUTES = ['/api/v1/auth', '/api/v1/creator'];
+/** Every media read needs a session, so no browser or proxy may keep a copy, including error responses. */
+const NO_STORE_ROUTES = ['/api/v1/auth', '/api/v1/creator', '/api/v1/media'];
 
 type ExpressLike = {
   set(setting: string, value: unknown): void;

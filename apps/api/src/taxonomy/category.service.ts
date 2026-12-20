@@ -213,6 +213,14 @@ export class CategoryService {
         }
         const imageChanged =
           input.imageAssetId !== undefined && input.imageAssetId !== existing.imageAssetId;
+        const current = toView(existing);
+        const changed: Record<string, boolean> = {
+          name: name !== undefined && name !== current.name,
+          description: description !== undefined && description !== current.description,
+          isActive: input.isActive !== undefined && input.isActive !== existing.isActive,
+          displayOrder: input.displayOrder !== undefined && input.displayOrder !== existing.displayOrder,
+          imageAssetId: imageChanged,
+        };
 
         await tx.category.update({
           where: { id },
@@ -223,7 +231,6 @@ export class CategoryService {
           },
         });
         if (name !== undefined || description !== undefined) {
-          const current = toView(existing);
           await tx.categoryTranslation.upsert({
             where: { categoryId_locale: { categoryId: id, locale: DEFAULT_CONTENT_LOCALE } },
             update: { name, description },
@@ -236,10 +243,11 @@ export class CategoryService {
           });
         }
 
-        const fields = (Object.keys(input) as Array<keyof CategoryInput>)
-          .filter((key) => key !== 'slug' && input[key] !== undefined)
-          .sort()
-          .join(',');
+        const fields =
+          Object.keys(changed)
+            .filter((key) => changed[key])
+            .sort()
+            .join(',') || null;
         await this.audit.record(
           {
             action: 'category.updated',
