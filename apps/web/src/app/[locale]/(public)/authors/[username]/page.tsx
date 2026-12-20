@@ -7,6 +7,7 @@ import { StoryRow, authorHref } from '@/features/public/article-cards';
 import { pageMetadata, withSiteName } from '@/features/public/metadata';
 import { Breadcrumbs, JsonLd, Pagination, SectionHeading } from '@/features/public/page-parts';
 import { authorStructuredData } from '@/features/public/structured-data';
+import { FollowButton, FollowerCount } from '@/features/engagement/follow-button';
 import { Avatar } from '@/components/ui/avatar';
 import { Container } from '@/components/ui/container';
 import { EmptyState } from '@/components/ui/empty-state';
@@ -57,9 +58,14 @@ export default async function AuthorPage({ params, searchParams }: Props) {
           <h1 className="mt-2 font-serif text-[2.5rem] leading-[1.08] tracking-tight text-foreground md:text-[3.25rem]">
             {author.displayName}
           </h1>
-          <p className="mt-2 text-sm text-muted">
-            @{author.username} · {t('articleCount', { count: author.articleCount })}
+          <p className="mt-2 flex flex-wrap gap-x-2 text-sm text-muted">
+            <span>@{author.username}</span>
+            <span aria-hidden>·</span>
+            <span>{t('articleCount', { count: author.articleCount })}</span>
+            <span aria-hidden>·</span>
+            <FollowerCount authorId={author.id} initial={author.followerCount} />
           </p>
+          <FollowButton authorId={author.id} name={author.displayName} followers={author.followerCount} size="default" className="mt-5" />
           {author.bio ? <p className="mt-4 font-serif text-[1.25rem] leading-relaxed text-foreground/80">{author.bio}</p> : null}
           {author.interests.length > 0 ? (
             <div className="mt-5 flex flex-wrap items-center gap-2">

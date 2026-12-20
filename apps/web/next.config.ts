@@ -82,8 +82,10 @@ const nextConfig: NextConfig = {
       { key: "Cache-Control", value: "private, no-store" },
       { key: "X-Robots-Tag", value: "noindex, nofollow" },
     ];
-    // Drafts, previews, submissions and review notes: never cached or indexed.
+    // Drafts, previews, review notes and the reader's own account pages (reading list,
+    // follows, reactions): never cached or indexed.
     const rules = [
+      { source: "/:locale/me/:path*", headers: privateHeaders },
       { source: "/:locale/creator/:path*", headers: privateHeaders },
       { source: "/:locale/admin/:path*", headers: privateHeaders },
     ];

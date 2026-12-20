@@ -28,11 +28,12 @@ export type PublicArticle = Omit<PublicArticleCard, 'author'> & {
   sources: Array<{ title: string; url: string }>;
   wordCount: number;
   seo: { title: string; description: string };
-  author: PublicAuthorRef & { bio: string };
+  reactions: { likes: number; dislikes: number };
+  author: PublicAuthorRef & { id: string; bio: string; followerCount: number };
 };
 
 export type PublicAuthorSummary = PublicAuthorRef & { bio: string; articleCount: number };
-export type PublicAuthor = PublicAuthorSummary & { interests: PublicTerm[] };
+export type PublicAuthor = PublicAuthorSummary & { id: string; followerCount: number; interests: PublicTerm[] };
 
 export type PublicCategory = PublicTerm & {
   description: string;

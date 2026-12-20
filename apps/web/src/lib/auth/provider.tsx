@@ -6,6 +6,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from 'react';
@@ -53,8 +54,9 @@ function statusFromUser(user: PublicUser): AuthStatus {
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<AuthState>(initial);
+  const loading = useRef<Promise<void> | null>(null);
 
-  const refresh = useCallback(async () => {
+  const load = useCallback(async () => {
     try {
       const user = await apiRequest<PublicUser>('/auth/me');
       setState({
@@ -80,6 +82,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }));
     }
   }, []);
+
+  /** Overlapping callers (mount effects, cross-tab refresh events) share one session check. */
+  const refresh = useCallback(() => {
+    loading.current ??= load().finally(() => {
+      loading.current = null;
+    });
+    return loading.current;
+  }, [load]);
 
   useEffect(() => {
     void refresh();

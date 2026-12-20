@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { Prisma } from '@witquarry/database';
 import { ARTICLE_LOCALE } from '../articles/article-access.js';
 import { RateLimitService } from '../auth/rate-limit.service.js';
 import { PrismaService } from '../database/prisma.service.js';
@@ -43,8 +44,9 @@ export class PublicSearchService {
     this.rateLimit.consume('public-search', clientIp, SEARCH_LIMIT, 60);
     const pattern = `%${query.replace(/[\\%_]/g, (char) => `\\${char}`)}%`;
     const locale = ARTICLE_LOCALE;
-    const [rows, authors] = await Promise.all([
-      this.prisma.client.$queryRaw<Array<{ id: string; total: number }>>`
+    // One definition of the matching set for both the page and the total, so the total never
+    // depends on which page was asked for and every match is reachable through pagination.
+    const hits = Prisma.sql`
         WITH docs AS (
           SELECT l.id, l."firstPublishedAt", r.title,
             concat_ws(' ', r.title, r.subtitle, ct.name, tp.names, tg.names, p."displayName") AS haystack,
@@ -65,13 +67,21 @@ export class PublicSearchService {
             WHERE g.id = ANY(r."tagIds") AND g."isActive"
           ) tg ON true
           WHERE ${liveWhere(locale)}
-        )
-        SELECT id, count(*) OVER ()::int AS total
-        FROM docs, websearch_to_tsquery('english', ${query}) AS q
-        WHERE doc @@ q OR haystack ILIKE ${pattern}
-        ORDER BY ts_rank(doc, q) + (CASE WHEN title ILIKE ${pattern} THEN 1 ELSE 0 END) DESC,
-          "firstPublishedAt" DESC, id DESC
+        ), hits AS (
+          SELECT id, "firstPublishedAt",
+            ts_rank(doc, q) + (CASE WHEN title ILIKE ${pattern} THEN 1 ELSE 0 END) AS score
+          FROM docs, websearch_to_tsquery('english', ${query}) AS q
+          WHERE doc @@ q OR haystack ILIKE ${pattern}
+        )`;
+    const [rows, totals, authors] = await Promise.all([
+      // Equal scores fall back to publication date, then the unique row ID, so every row has
+      // exactly one position and no page repeats or skips a result.
+      this.prisma.client.$queryRaw<Array<{ id: string }>>`
+        ${hits}
+        SELECT id FROM hits
+        ORDER BY score DESC, "firstPublishedAt" DESC, id DESC
         LIMIT ${paging.pageSize} OFFSET ${(paging.page - 1) * paging.pageSize}`,
+      this.prisma.client.$queryRaw<Array<{ total: number }>>`${hits} SELECT count(*)::int AS total FROM hits`,
       paging.page === 1
         ? this.prisma.client.$queryRaw<Array<{ id: string; count: number }>>`
             SELECT p.id, count(*)::int AS count FROM ${LIVE_FROM}
@@ -85,6 +95,6 @@ export class PublicSearchService {
       this.content.cardsByIds(rows.map((row) => row.id)),
       this.content.authorSummaries(authors),
     ]);
-    return { query, articles, authors: authorSummaries, total: rows[0]?.total ?? 0 };
+    return { query, articles, authors: authorSummaries, total: totals[0]?.total ?? 0 };
   }
 }

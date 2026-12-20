@@ -10,6 +10,7 @@ import { HealthModule } from './health/health.module.js';
 import { ArticlesModule } from './articles/articles.module.js';
 import { AuthModule } from './auth/auth.module.js';
 import { EditorialModule } from './editorial/editorial.module.js';
+import { EngagementModule } from './engagement/engagement.module.js';
 import { MediaModule } from './media/media.module.js';
 import { ProfilesModule } from './profiles.module.js';
 import { PublicModule } from './public/public.module.js';
@@ -27,6 +28,7 @@ import { TaxonomyModule } from './taxonomy/taxonomy.module.js';
     ArticlesModule,
     EditorialModule,
     PublicModule,
+    EngagementModule,
   ],
   providers: [
     {

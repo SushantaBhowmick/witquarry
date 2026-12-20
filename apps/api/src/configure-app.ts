@@ -11,10 +11,19 @@ const JSON_BODY_LIMIT = '100kb';
 const ARTICLE_BODY_LIMIT = '1mb';
 const ARTICLE_ROUTES = '/api/v1/creator/articles';
 /**
- * Private responses: every media read needs a session, and admin responses carry unpublished
- * drafts and staff notes, so no browser or proxy may keep a copy, including error responses.
+ * Private responses: every media read needs a session, admin responses carry unpublished
+ * drafts and staff notes, and account, author and engagement responses are per reader, so no
+ * browser or proxy may keep a copy, including error responses.
  */
-const NO_STORE_ROUTES = ['/api/v1/auth', '/api/v1/creator', '/api/v1/media', '/api/v1/admin'];
+const NO_STORE_ROUTES = [
+  '/api/v1/auth',
+  '/api/v1/creator',
+  '/api/v1/media',
+  '/api/v1/admin',
+  '/api/v1/me',
+  '/api/v1/authors',
+  '/api/v1/articles',
+];
 /**
  * Anonymous reads hold no personal data, but nothing purges a cached copy when an article is
  * unpublished yet, so none is kept. Public media sets its own revalidating policy.

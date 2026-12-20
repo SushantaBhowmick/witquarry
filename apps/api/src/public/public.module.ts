@@ -9,5 +9,6 @@ import { PublicSearchService } from './public-search.service.js';
   imports: [AuthModule],
   controllers: [PublicController],
   providers: [PublicContentService, PublicSearchService],
+  exports: [PublicContentService],
 })
 export class PublicModule {}

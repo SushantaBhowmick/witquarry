@@ -4,6 +4,7 @@ import { Link } from '@/i18n/navigation';
 import type { PublicArticleCard, PublicCover } from '@/lib/public/types';
 import { cn } from '@/lib/utils';
 import { Avatar } from '@/components/ui/avatar';
+import { CardBookmark } from '@/features/engagement/card-bookmark';
 
 export const articleHref = (slug: string) => `/articles/${slug}`;
 export const authorHref = (username: string) => `/authors/${username}`;
@@ -130,7 +131,10 @@ export async function StoryRow({ article, showAuthor = true }: { article: Public
           </Link>
         </h3>
         <p className="mt-2 line-clamp-2 text-[0.9375rem] leading-relaxed text-muted max-sm:hidden">{article.subtitle}</p>
-        <ArticleMeta article={article} showAuthor={showAuthor} className="mt-3" />
+        <div className="mt-2 flex items-center gap-1">
+          <ArticleMeta article={article} showAuthor={showAuthor} className="min-w-0 flex-1" />
+          <CardBookmark articleId={article.id} title={article.title} className="-mr-1.5" />
+        </div>
       </div>
       {article.cover ? (
         <CoverLink article={article} className="w-24 sm:w-40 md:w-52">

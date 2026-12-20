@@ -14,7 +14,15 @@ const article = {
   subtitle: 'The moon, the sun and the oceans.',
   cover: { url: '/api/v1/public/media/cover-id', width: 1600, height: 900, alt: 'Waves', credit: 'NOAA' },
   category: { slug: 'science', name: 'Science' },
-  author: { username: 'mira-stone', displayName: 'Mira Stone', avatarUrl: '/api/v1/public/media/avatar-id', bio: 'Writes about the sea.' },
+  author: {
+    id: '0b6f2d47-58a4-4c7e-9f3e-6a1d2c3b4e5f',
+    username: 'mira-stone',
+    displayName: 'Mira Stone',
+    avatarUrl: '/api/v1/public/media/avatar-id',
+    bio: 'Writes about the sea.',
+    followerCount: 12,
+  },
+  reactions: { likes: 7, dislikes: 1 },
   readingMinutes: 4,
   firstPublishedAt: '2026-12-01T10:00:00.000Z',
   publishedAt: '2026-12-05T10:00:00.000Z',
@@ -65,6 +73,8 @@ describe('articleStructuredData', () => {
 describe('authorStructuredData', () => {
   it('describes the public profile only', () => {
     const author = {
+      id: '0b6f2d47-58a4-4c7e-9f3e-6a1d2c3b4e5f',
+      followerCount: 12,
       username: 'mira-stone',
       displayName: 'Mira Stone',
       avatarUrl: null,

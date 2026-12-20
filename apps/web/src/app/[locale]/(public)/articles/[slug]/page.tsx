@@ -8,7 +8,9 @@ import { CoverImage, StoryTile, authorHref, formatDate } from '@/features/public
 import { pageMetadata, withSiteName } from '@/features/public/metadata';
 import { articleStructuredData } from '@/features/public/structured-data';
 import { Breadcrumbs, JsonLd, SectionHeading } from '@/features/public/page-parts';
-import { ReadingProgress, ShareActions } from '@/features/public/reading-tools';
+import { ReadingProgress } from '@/features/public/reading-tools';
+import { ArticleActions } from '@/features/engagement/article-actions';
+import { FollowButton, FollowerCount } from '@/features/engagement/follow-button';
 import { ForGuests } from '@/features/public/viewer';
 import { Avatar } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
@@ -44,7 +46,12 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 export default async function ArticlePage({ params }: Props) {
   const { locale, slug } = await params;
   setRequestLocale(locale);
-  const [t, article, related] = await Promise.all([getTranslations('public'), getArticle(slug), getRelated(slug)]);
+  const [t, tEngagement, article, related] = await Promise.all([
+    getTranslations('public'),
+    getTranslations('engagement'),
+    getArticle(slug),
+    getRelated(slug),
+  ]);
   const outline = articleOutline(article.content);
   const showOutline = outline.filter((entry) => entry.level <= 3).length >= OUTLINE_MIN;
   const url = absoluteUrl(`/en/articles/${article.slug}`);
@@ -100,8 +107,19 @@ export default async function ArticlePage({ params }: Props) {
                   </p>
                 </div>
               </div>
-              <ShareActions url={url} title={article.title} />
+              <FollowButton
+                authorId={article.author.id}
+                name={article.author.displayName}
+                followers={article.author.followerCount}
+                className="self-start sm:self-auto"
+              />
             </div>
+            <ArticleActions
+              articleId={article.id}
+              counts={article.reactions}
+              share={{ url, title: article.title }}
+              className="mt-3 -ml-3"
+            />
           </header>
 
           {article.cover ? (
@@ -137,6 +155,16 @@ export default async function ArticlePage({ params }: Props) {
 
         <Container>
           <footer className="mx-auto mt-14 max-w-5xl space-y-12 lg:pr-[17.5rem]">
+            <section
+              aria-labelledby="reactions-heading"
+              className="flex flex-col gap-3 rounded-lg border border-border bg-surface px-5 py-4 sm:flex-row sm:items-center sm:justify-between"
+            >
+              <h2 id="reactions-heading" className="text-[0.9375rem] font-medium text-foreground">
+                {tEngagement('endPrompt')}
+              </h2>
+              <ArticleActions articleId={article.id} counts={article.reactions} className="-ml-3 sm:ml-0" />
+            </section>
+
             {article.topics.length > 0 || article.tags.length > 0 ? (
               <div className="flex flex-wrap gap-2 border-t border-border pt-8">
                 {article.topics.map((topic) => (
@@ -189,13 +217,23 @@ export default async function ArticlePage({ params }: Props) {
               </h2>
               <div className="mt-4 flex items-start gap-4">
                 <Avatar name={article.author.displayName} src={article.author.avatarUrl} size="lg" />
-                <div className="min-w-0">
-                  <Link
-                    href={authorHref(article.author.username)}
-                    className="font-serif text-[1.375rem] leading-snug text-foreground no-underline hover:text-primary"
-                  >
-                    {article.author.displayName}
-                  </Link>
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+                    <div className="min-w-0">
+                      <Link
+                        href={authorHref(article.author.username)}
+                        className="font-serif text-[1.375rem] leading-snug text-foreground no-underline hover:text-primary"
+                      >
+                        {article.author.displayName}
+                      </Link>
+                      <FollowerCount
+                        authorId={article.author.id}
+                        initial={article.author.followerCount}
+                        className="block text-[0.8125rem] text-muted"
+                      />
+                    </div>
+                    <FollowButton authorId={article.author.id} name={article.author.displayName} followers={article.author.followerCount} />
+                  </div>
                   {article.author.bio ? <p className="mt-1.5 text-[0.9375rem] leading-7 text-muted">{article.author.bio}</p> : null}
                   <Link
                     href={authorHref(article.author.username)}

@@ -102,7 +102,8 @@ describe('Public content platform', () => {
         author: { username: 'mira-stone', displayName: 'Mira Stone', avatarUrl: null },
       });
       expect(Object.keys(article.sources[0])).toEqual(['title', 'url']);
-      expect(Object.keys(article.author).sort()).toEqual(['avatarUrl', 'bio', 'displayName', 'username']);
+      expect(Object.keys(article.author).sort()).toEqual(['avatarUrl', 'bio', 'displayName', 'followerCount', 'id', 'username']);
+      expect(article.reactions).toEqual({ likes: 0, dislikes: 0 });
       expect(article.cover.url).toMatch(/^\/api\/v1\/public\/media\/[0-9a-f-]{36}$/);
 
       for (const slug of ['private-draft', 'rejected-piece', 'in-review', 'never-existed']) {
@@ -194,7 +195,16 @@ describe('Public content platform', () => {
       await unpublish(desk, kept.articleId);
       const empty = (await guest().get(`${PUBLIC}/authors/mira-a`).expect(200)).body.data;
       expect(empty).toMatchObject({ username: 'mira-a', articleCount: 0 });
-      expect(Object.keys(empty).sort()).toEqual(['articleCount', 'avatarUrl', 'bio', 'displayName', 'interests', 'username']);
+      expect(Object.keys(empty).sort()).toEqual([
+        'articleCount',
+        'avatarUrl',
+        'bio',
+        'displayName',
+        'followerCount',
+        'id',
+        'interests',
+        'username',
+      ]);
       expect(await usernames()).toEqual(['dana-a']);
 
       await prisma.client.authorProfile.update({ where: { username: 'dana-a' }, data: { status: 'SUSPENDED' } });
@@ -367,6 +377,41 @@ describe('Public content platform', () => {
 
       const related = (await guest().get(`${PUBLIC}/articles/alpha-tides/related`).expect(200)).body.data as Array<{ slug: string }>;
       expect(related.map((item) => item.slug)).toEqual(['beta-storms', 'gamma-sensors']);
+    },
+    LONG * 2,
+  );
+
+  it(
+    'pages through search results with equal relevance without repeats, gaps or a shifting total',
+    async () => {
+      const fixture = await taxonomy();
+      const writer = await author('ties@example.com', 'tie-writer');
+      const desk = await staff('ties-desk@example.com');
+      const slugs = ['tie-one', 'tie-two', 'tie-three', 'tie-four', 'tie-five'];
+      for (const slug of slugs) {
+        await publishNew(writer, desk, fixture, slug, { title: 'Identical lagoon survey' });
+      }
+      // Same text and the same publication time: only the unique ID can order them.
+      await prisma.client.articleLocale.updateMany({
+        where: { slug: { in: slugs } },
+        data: { firstPublishedAt: new Date('2026-01-01T00:00:00Z') },
+      });
+
+      const seen: string[] = [];
+      for (const page of [1, 2, 3]) {
+        const body = (await guest().get(`${PUBLIC}/search?q=lagoon&pageSize=2&page=${page}`).expect(200)).body;
+        expect(body.meta.total).toBe(5);
+        seen.push(...body.data.articles.map((item: { slug: string }) => item.slug));
+      }
+      expect(seen).toHaveLength(5);
+      expect([...seen].sort()).toEqual([...slugs].sort());
+      // The same query returns the same order every time.
+      const again = (await guest().get(`${PUBLIC}/search?q=lagoon&pageSize=5`).expect(200)).body.data.articles;
+      expect(again.map((item: { slug: string }) => item.slug)).toEqual(seen);
+      // Past the last page there are no results, but the total still describes the whole set.
+      const beyond = (await guest().get(`${PUBLIC}/search?q=lagoon&pageSize=2&page=4`).expect(200)).body;
+      expect(beyond.data.articles).toEqual([]);
+      expect(beyond.meta.total).toBe(5);
     },
     LONG * 2,
   );

@@ -1,6 +1,6 @@
 'use client';
 
-import { LayoutDashboard, MonitorSmartphone, Settings } from 'lucide-react';
+import { Activity, Bookmark, LayoutDashboard, MonitorSmartphone, Settings, Users } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { useTranslations } from 'next-intl';
 import { AppShell } from '@/components/layouts/app-shell';
@@ -18,6 +18,9 @@ export default function MemberLayout({ children }: { children: ReactNode }) {
           title={t('account')}
           links={[
             { href: '/me', label: t('overview'), icon: LayoutDashboard },
+            { href: '/me/bookmarks', label: t('bookmarks'), icon: Bookmark },
+            { href: '/me/following', label: t('following'), icon: Users },
+            { href: '/me/activity', label: t('activity'), icon: Activity },
             { href: '/me/settings', label: t('settings'), icon: Settings },
             { href: '/me/sessions', label: t('sessions'), icon: MonitorSmartphone },
           ]}

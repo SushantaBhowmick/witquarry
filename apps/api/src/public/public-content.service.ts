@@ -4,6 +4,7 @@ import { ARTICLE_LOCALE } from '../articles/article-access.js';
 import { readingMinutes, type RichTextDoc } from '../articles/rich-text.js';
 import { authError } from '../auth/http.js';
 import { PrismaService } from '../database/prisma.service.js';
+import { followerCounts, reactionCounts } from '../engagement/engagement-counts.js';
 import { publicMediaUrl } from '../media/media-url.js';
 import { toTopicView } from '../topics/topic.service.js';
 import { LIVE_ARTICLE, LIVE_FROM, LIVE_ORDER, PUBLIC_AUTHOR, liveWhere } from './public-eligibility.js';
@@ -63,7 +64,7 @@ const CARD = {
 
 const DETAIL = {
   ...CARD,
-  article: { select: { id: true, author: { select: { ...AUTHOR_REF, bio: true } } } },
+  article: { select: { id: true, author: { select: { ...AUTHOR_REF, id: true, bio: true } } } },
   publishedRevision: {
     select: {
       ...REVISION_CARD,
@@ -176,7 +177,8 @@ export class PublicContentService {
       throw notFound('ARTICLE_NOT_FOUND');
     }
     const revision = row.publishedRevision;
-    const [topics, tags] = await Promise.all([
+    const author = row.article.author;
+    const [topics, tags, reactions, followers] = await Promise.all([
       this.prisma.client.topic.findMany({
         where: { id: { in: revision.topicIds }, isActive: true },
         include: { translations: true },
@@ -187,8 +189,9 @@ export class PublicContentService {
         select: { slug: true, name: true },
         orderBy: { name: 'asc' },
       }),
+      reactionCounts(this.prisma.client, [row.article.id]),
+      followerCounts(this.prisma.client, [author.id]),
     ]);
-    const author = row.article.author;
     return {
       ...card,
       content: revision.content as unknown as RichTextDoc,
@@ -200,7 +203,8 @@ export class PublicContentService {
       sources: revision.sources,
       wordCount: revision.wordCount,
       seo: { title: revision.seoTitle, description: revision.seoDescription },
-      author: { ...authorRef(author), bio: author.bio ?? '' },
+      reactions: reactions.get(row.article.id) ?? { likes: 0, dislikes: 0 },
+      author: { ...authorRef(author), id: author.id, bio: author.bio ?? '', followerCount: followers.get(author.id) ?? 0 },
     };
   }
 
@@ -312,13 +316,18 @@ export class PublicContentService {
       },
     });
     if (!row) throw notFound('AUTHOR_NOT_FOUND');
-    const articleCount = await this.prisma.client.articleLocale.count({
-      where: { ...LIVE, article: { ...LIVE.article, authorId: row.id } },
-    });
+    const [articleCount, followers] = await Promise.all([
+      this.prisma.client.articleLocale.count({
+        where: { ...LIVE, article: { ...LIVE.article, authorId: row.id } },
+      }),
+      followerCounts(this.prisma.client, [row.id]),
+    ]);
     return {
       ...authorRef(row),
+      id: row.id,
       bio: row.bio ?? '',
       articleCount,
+      followerCount: followers.get(row.id) ?? 0,
       interests: row.interests.map(({ topic }) => term(toTopicView(topic, LOCALE))),
     };
   }
@@ -372,6 +381,35 @@ export class PublicContentService {
       const row = byId.get(id);
       return row ? toCard(row) : [];
     });
+  }
+
+  /** Live cards keyed by article ID; articles that are not live are simply absent. */
+  async cardsByArticleIds(articleIds: string[]): Promise<Map<string, PublicArticleCard>> {
+    if (articleIds.length === 0) return new Map();
+    const rows = await this.prisma.client.articleLocale.findMany({
+      where: { ...LIVE, articleId: { in: articleIds } },
+      select: CARD,
+    });
+    return new Map(rows.flatMap(toCard).map((card) => [card.id, card]));
+  }
+
+  /** Public authors keyed by profile ID, with live article counts (possibly zero). */
+  async authorsByIds(ids: string[]): Promise<Map<string, PublicAuthorSummary>> {
+    if (ids.length === 0) return new Map();
+    const [rows, counts] = await Promise.all([
+      this.prisma.client.authorProfile.findMany({
+        where: { id: { in: ids }, ...PUBLIC_AUTHOR },
+        select: { ...AUTHOR_REF, id: true, bio: true },
+      }),
+      this.prisma.client.$queryRaw<Array<{ id: string; count: number }>>`
+        SELECT p.id, count(*)::int AS count FROM ${LIVE_FROM}
+        WHERE ${liveWhere(LOCALE)} AND p.id = ANY(${ids}::uuid[])
+        GROUP BY p.id`,
+    ]);
+    const live = new Map(counts.map((item) => [item.id, item.count]));
+    return new Map(
+      rows.map((row) => [row.id, { ...authorRef(row), bio: row.bio ?? '', articleCount: live.get(row.id) ?? 0 }]),
+    );
   }
 
   async authorSummaries(page: Array<{ id: string; count: number }>): Promise<PublicAuthorSummary[]> {

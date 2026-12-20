@@ -139,6 +139,9 @@ model User {
   editorialSubmissions   EditorialSubmission[]    @relation("SubmissionAuthor")
   editorialDecisions     EditorialDecision[]      @relation("DecisionReviewer")
   articlePublications    ArticlePublication[]     @relation("PublicationActor")
+  articleReactions       ArticleReaction[]
+  articleBookmarks       ArticleBookmark[]
+  authorFollows          AuthorFollow[]
 
   @@index([avatarAssetId])
   @@map("users")
@@ -438,6 +441,7 @@ model AuthorProfile {
   avatar    MediaAsset?      @relation("AuthorAvatar", fields: [avatarAssetId], references: [id], onDelete: Restrict)
   interests AuthorInterest[]
   articles  Article[]
+  followers AuthorFollow[]
 
   @@index([status, onboardedAt])
   @@index([onboardedAt])
@@ -564,8 +568,10 @@ model Article {
   createdAt     DateTime           @default(now()) @db.Timestamptz(3)
   updatedAt     DateTime           @updatedAt @db.Timestamptz(3)
 
-  author  AuthorProfile   @relation(fields: [authorId], references: [id], onDelete: Restrict)
-  locales ArticleLocale[]
+  author    AuthorProfile     @relation(fields: [authorId], references: [id], onDelete: Restrict)
+  locales   ArticleLocale[]
+  reactions ArticleReaction[]
+  bookmarks ArticleBookmark[]
 
   @@unique([authorId, creationKey])
   @@index([authorId, archivedAt, updatedAt])
@@ -822,4 +828,57 @@ model ArticlePublication {
   @@index([revisionId])
   @@index([submissionId])
   @@map("article_publications")
+}
+
+enum ReactionType {
+  LIKE
+  DISLIKE
+}
+
+/// A reader's single current reaction to an article. Changing it updates the row, so a like
+/// and a dislike can never exist together. Kept when the article is unpublished.
+model ArticleReaction {
+  userId    String       @db.Uuid
+  articleId String       @db.Uuid
+  type      ReactionType
+  createdAt DateTime     @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime     @updatedAt @db.Timestamptz(3)
+
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  article Article @relation(fields: [articleId], references: [id], onDelete: Cascade)
+
+  @@id([userId, articleId])
+  @@index([articleId, type])
+  @@index([userId, type, updatedAt])
+  @@map("article_reactions")
+}
+
+/// Private reading list entry. Kept when the article is unpublished, usable again on republish.
+model ArticleBookmark {
+  userId    String   @db.Uuid
+  articleId String   @db.Uuid
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  article Article @relation(fields: [articleId], references: [id], onDelete: Cascade)
+
+  @@id([userId, articleId])
+  @@index([userId, createdAt])
+  @@index([articleId])
+  @@map("article_bookmarks")
+}
+
+/// A reader following an author profile. Kept while the author is suspended, never shown then.
+model AuthorFollow {
+  followerId String   @db.Uuid
+  authorId   String   @db.Uuid
+  createdAt  DateTime @default(now()) @db.Timestamptz(3)
+
+  follower User          @relation(fields: [followerId], references: [id], onDelete: Cascade)
+  author   AuthorProfile @relation(fields: [authorId], references: [id], onDelete: Cascade)
+
+  @@id([followerId, authorId])
+  @@index([authorId])
+  @@index([followerId, createdAt])
+  @@map("author_follows")
 }
