@@ -92,7 +92,7 @@ export function HomeDiscovery({ initialLatest, latestHeading, allArticlesLabel }
   const loadForYou = useCallback(async (page: number, append: boolean) => {
     setForYouLoading(true);
     try {
-      const data = await apiRequest<ForYouFeedData>(`/api/v1/me/feed/for-you?page=${page}&pageSize=10`);
+      const data = await apiRequest<ForYouFeedData>(`/me/feed/for-you?page=${page}&pageSize=10`);
       setForYouItems((prev) => (append ? [...prev, ...data.items] : data.items));
       setForYouPersonalized(data.personalized);
       setForYouHasMore(data.items.length === 10);
@@ -107,7 +107,7 @@ export function HomeDiscovery({ initialLatest, latestHeading, allArticlesLabel }
     setFollowingLoading(true);
     try {
       const data = await apiRequest<FollowingFeedData>(
-        `/api/v1/me/feed/following?page=${page}&pageSize=10`,
+        `/me/feed/following?page=${page}&pageSize=10`,
       );
       setFollowingItems((prev) => (append ? [...prev, ...data.items] : data.items));
       setFollowingCount(data.followingCount);
@@ -123,8 +123,8 @@ export function HomeDiscovery({ initialLatest, latestHeading, allArticlesLabel }
     if (status !== 'authenticated') return;
     let cancelled = false;
     void Promise.all([
-      apiRequest<ContinueReadingItem[]>('/api/v1/me/reading-progress?limit=6').catch(() => []),
-      apiRequest<ForYouFeedData>('/api/v1/me/feed/for-you?page=1&pageSize=10'),
+      apiRequest<ContinueReadingItem[]>('/me/reading-progress?limit=6').catch(() => []),
+      apiRequest<ForYouFeedData>('/me/feed/for-you?page=1&pageSize=10'),
     ]).then(([cont, data]) => {
       if (cancelled) return;
       setContinueItems(cont);

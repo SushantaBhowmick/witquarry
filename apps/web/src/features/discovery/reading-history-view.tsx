@@ -34,7 +34,7 @@ export function ReadingHistoryView() {
     setError(null);
     try {
       const data = await apiRequest<ReadingHistoryItem[]>(
-        `/api/v1/me/reading-history?page=${targetPage}&pageSize=20`,
+        `/me/reading-history?page=${targetPage}&pageSize=20`,
       );
       setItems((prev) => (append ? [...prev, ...data] : data));
       setHasMore(data.length === 20);
@@ -49,8 +49,8 @@ export function ReadingHistoryView() {
   useEffect(() => {
     let cancelled = false;
     void Promise.all([
-      apiRequest<DiscoveryPreferences>('/api/v1/me/preferences'),
-      apiRequest<ReadingHistoryItem[]>('/api/v1/me/reading-history?page=1&pageSize=20'),
+      apiRequest<DiscoveryPreferences>('/me/preferences'),
+      apiRequest<ReadingHistoryItem[]>('/me/reading-history?page=1&pageSize=20'),
     ])
       .then(([prefData, historyData]) => {
         if (cancelled) return;
@@ -75,7 +75,7 @@ export function ReadingHistoryView() {
     setSavingPref(true);
     setError(null);
     try {
-      const updated = await apiRequest<DiscoveryPreferences>('/api/v1/me/preferences', {
+      const updated = await apiRequest<DiscoveryPreferences>('/me/preferences', {
         method: 'PATCH',
         csrf: true,
         body: patch,
@@ -91,7 +91,7 @@ export function ReadingHistoryView() {
   async function removeEntry(articleId: string) {
     setError(null);
     try {
-      await apiRequest(`/api/v1/me/reading-history/${articleId}`, {
+      await apiRequest(`/me/reading-history/${articleId}`, {
         method: 'DELETE',
         csrf: true,
       });
@@ -105,7 +105,7 @@ export function ReadingHistoryView() {
     setClearing(true);
     setError(null);
     try {
-      await apiRequest('/api/v1/me/reading-history', {
+      await apiRequest('/me/reading-history', {
         method: 'DELETE',
         csrf: true,
       });

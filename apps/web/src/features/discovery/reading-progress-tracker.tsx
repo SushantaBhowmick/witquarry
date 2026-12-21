@@ -48,14 +48,14 @@ export function ReadingProgressTracker({ articleId, publishedRevisionId, targetI
 
     async function init() {
       try {
-        const prefs = await apiRequest<DiscoveryPreferences>('/api/v1/me/preferences');
+        const prefs = await apiRequest<DiscoveryPreferences>('/me/preferences');
         if (cancelled) return;
         enabledRef.current = Boolean(prefs.readingHistoryEnabled);
         if (!enabledRef.current) return;
 
         // Check if we have a saved incomplete position to resume once.
         if (!fromStart) {
-          const items = await apiRequest<ContinueReadingItem[]>('/api/v1/me/reading-progress?limit=12');
+          const items = await apiRequest<ContinueReadingItem[]>('/me/reading-progress?limit=12');
           if (cancelled) return;
           const match = items.find((item) => item.articleId === articleId);
           if (match && !match.revisionUpdated && match.progressPercent >= 5 && match.progressPercent < 95) {
@@ -113,7 +113,7 @@ export function ReadingProgressTracker({ articleId, publishedRevisionId, targetI
       lastSentPercentRef.current = percentToSend;
       lastSentAtRef.current = now;
 
-      void apiRequest(`/api/v1/me/articles/${articleId}/reading-progress`, {
+      void apiRequest(`/me/articles/${articleId}/reading-progress`, {
         method: 'PUT',
         csrf: true,
         body: {
