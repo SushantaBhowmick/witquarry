@@ -1409,6 +1409,8 @@
     "latestEmptyTitle": "No articles yet",
     "latestEmptyBody": "Published articles will appear here.",
     "browseArticles": "Browse articles",
+    "discoverAuthors": "Discover authors",
+    "feedLoadError": "Could not load your feed right now.",
     "historyTitle": "Reading history",
     "historyDescription": "Manage your personal reading history and how it is used for discovery.",
     "clearAllHistory": "Clear all history",

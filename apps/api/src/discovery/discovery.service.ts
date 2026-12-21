@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { readingMinutes } from '../articles/rich-text.js';
 import { authError } from '../auth/http.js';
 import { PrismaService } from '../database/prisma.service.js';
 import { LIVE_ARTICLE } from '../public/public-eligibility.js';
@@ -198,7 +199,7 @@ function toArticleCard(row: LocaleCardRow): PublicArticleCard {
         ? publicMediaUrl(row.article.author.avatarAssetId)
         : null,
     },
-    readingMinutes: Math.max(1, Math.round(rev.wordCount / 220)),
+    readingMinutes: readingMinutes(rev.wordCount),
     firstPublishedAt: row.firstPublishedAt!,
     publishedAt: row.publishedAt!,
   };

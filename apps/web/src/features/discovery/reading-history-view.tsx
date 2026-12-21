@@ -143,7 +143,9 @@ export function ReadingHistoryView() {
       <Card className="space-y-5 p-5">
         <div className="flex items-start justify-between gap-4">
           <div>
-            <p className="text-sm font-medium text-foreground">{t('saveHistoryLabel')}</p>
+            <label htmlFor="save-reading-history" className="text-sm font-medium text-foreground">
+              {t('saveHistoryLabel')}
+            </label>
             <p className="mt-1 text-xs text-muted">{t('saveHistoryDescription')}</p>
           </div>
           <Switch
@@ -156,9 +158,9 @@ export function ReadingHistoryView() {
 
         <div className="flex items-start justify-between gap-4 border-t border-border pt-4">
           <div>
-            <p className="text-sm font-medium text-foreground">
+            <label htmlFor="history-personalization" className="text-sm font-medium text-foreground">
               {t('historyPersonalizationLabel')}
-            </p>
+            </label>
             <p className="mt-1 text-xs text-muted">{t('historyPersonalizationDescription')}</p>
           </div>
           <Switch
@@ -223,17 +225,17 @@ export function ReadingHistoryView() {
 
                   <div className="flex shrink-0 flex-wrap items-center gap-2">
                     {!item.unavailable && item.article ? (
-                      <Link
-                        href={
-                          item.completedAt
-                            ? `/articles/${item.article.slug}?fromStart=1`
-                            : `/articles/${item.article.slug}`
-                        }
-                      >
-                        <Button variant="secondary" size="sm">
+                      <Button asChild variant="secondary" size="sm">
+                        <Link
+                          href={
+                            item.completedAt
+                              ? `/articles/${item.article.slug}?fromStart=1`
+                              : `/articles/${item.article.slug}`
+                          }
+                        >
                           {item.completedAt ? t('readAgain') : t('continueReadingCta')}
-                        </Button>
-                      </Link>
+                        </Link>
+                      </Button>
                     ) : null}
                     <Button
                       variant="ghost"

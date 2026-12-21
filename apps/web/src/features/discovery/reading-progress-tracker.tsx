@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { apiRequest } from '@/lib/api/client';
-import { useAuth } from '@/lib/auth/provider';
+import { useViewer } from '@/features/public/viewer';
 import type { ContinueReadingItem, DiscoveryPreferences } from '@/lib/discovery/types';
 import {
   computeArticleProgress,
@@ -20,7 +20,7 @@ type Props = {
 };
 
 export function ReadingProgressTracker({ articleId, publishedRevisionId, targetId }: Props) {
-  const { status } = useAuth();
+  const status = useViewer()?.status;
   const searchParams = useSearchParams();
   const t = useTranslations('discovery');
   const fromStart = searchParams.get('fromStart') === '1';

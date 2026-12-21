@@ -5,7 +5,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { useFormatter, useTranslations } from 'next-intl';
 import { Link } from '@/i18n/navigation';
 import { apiRequest } from '@/lib/api/client';
-import { useAuth } from '@/lib/auth/provider';
+import { useViewer } from '@/features/public/viewer';
 import type {
   ContinueReadingItem,
   FollowingFeedData,
@@ -13,6 +13,7 @@ import type {
   ForYouFeedData,
 } from '@/lib/discovery/types';
 import type { PublicArticleCard } from '@/lib/public/types';
+import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/empty-state';
 
@@ -69,7 +70,7 @@ type Props = {
 };
 
 export function HomeDiscovery({ initialLatest, latestHeading, allArticlesLabel }: Props) {
-  const { status } = useAuth();
+  const status = useViewer()?.status;
   const t = useTranslations('discovery');
 
   const [activeTab, setActiveTab] = useState<FeedTab>('for-you');
@@ -81,6 +82,7 @@ export function HomeDiscovery({ initialLatest, latestHeading, allArticlesLabel }
   const [forYouPersonalized, setForYouPersonalized] = useState(true);
   const [forYouLoading, setForYouLoading] = useState(false);
   const [forYouLoaded, setForYouLoaded] = useState(false);
+  const [forYouError, setForYouError] = useState<string | null>(null);
 
   const [followingItems, setFollowingItems] = useState<PublicArticleCard[]>([]);
   const [followingPage, setFollowingPage] = useState(1);
@@ -88,9 +90,11 @@ export function HomeDiscovery({ initialLatest, latestHeading, allArticlesLabel }
   const [followingCount, setFollowingCount] = useState(0);
   const [followingLoading, setFollowingLoading] = useState(false);
   const [followingLoaded, setFollowingLoaded] = useState(false);
+  const [followingError, setFollowingError] = useState<string | null>(null);
 
   const loadForYou = useCallback(async (page: number, append: boolean) => {
     setForYouLoading(true);
+    setForYouError(null);
     try {
       const data = await apiRequest<ForYouFeedData>(`/me/feed/for-you?page=${page}&pageSize=10`);
       setForYouItems((prev) => (append ? [...prev, ...data.items] : data.items));
@@ -98,13 +102,16 @@ export function HomeDiscovery({ initialLatest, latestHeading, allArticlesLabel }
       setForYouHasMore(data.items.length === 10);
       setForYouPage(page);
       setForYouLoaded(true);
+    } catch {
+      setForYouError(t('feedLoadError'));
     } finally {
       setForYouLoading(false);
     }
-  }, []);
+  }, [t]);
 
   const loadFollowing = useCallback(async (page: number, append: boolean) => {
     setFollowingLoading(true);
+    setFollowingError(null);
     try {
       const data = await apiRequest<FollowingFeedData>(
         `/me/feed/following?page=${page}&pageSize=10`,
@@ -114,10 +121,12 @@ export function HomeDiscovery({ initialLatest, latestHeading, allArticlesLabel }
       setFollowingHasMore(data.items.length === 10);
       setFollowingPage(page);
       setFollowingLoaded(true);
+    } catch {
+      setFollowingError(t('feedLoadError'));
     } finally {
       setFollowingLoading(false);
     }
-  }, []);
+  }, [t]);
 
   useEffect(() => {
     if (status !== 'authenticated') return;
@@ -125,19 +134,25 @@ export function HomeDiscovery({ initialLatest, latestHeading, allArticlesLabel }
     void Promise.all([
       apiRequest<ContinueReadingItem[]>('/me/reading-progress?limit=6').catch(() => []),
       apiRequest<ForYouFeedData>('/me/feed/for-you?page=1&pageSize=10'),
-    ]).then(([cont, data]) => {
-      if (cancelled) return;
-      setContinueItems(cont);
-      setForYouItems(data.items);
-      setForYouPersonalized(data.personalized);
-      setForYouHasMore(data.items.length === 10);
-      setForYouPage(1);
-      setForYouLoaded(true);
-    });
+    ])
+      .then(([cont, data]) => {
+        if (cancelled) return;
+        setContinueItems(cont);
+        setForYouItems(data.items);
+        setForYouPersonalized(data.personalized);
+        setForYouHasMore(data.items.length === 10);
+        setForYouPage(1);
+        setForYouError(null);
+        setForYouLoaded(true);
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setForYouError(t('feedLoadError'));
+      });
     return () => {
       cancelled = true;
     };
-  }, [status]);
+  }, [status, t]);
 
   const handleSelectTab = (tab: FeedTab) => {
     setActiveTab(tab);
@@ -274,7 +289,7 @@ export function HomeDiscovery({ initialLatest, latestHeading, allArticlesLabel }
                   onClick={() => handleSelectTab(tab.id)}
                   className={`rounded-md px-3 py-1.5 text-sm font-medium transition-colors ${
                     selected
-                      ? 'bg-primary text-primary-foreground'
+                      ? 'bg-primary text-white'
                       : 'text-muted hover:bg-surface-muted hover:text-foreground'
                   }`}
                 >
@@ -302,7 +317,8 @@ export function HomeDiscovery({ initialLatest, latestHeading, allArticlesLabel }
                 </Link>
               </p>
             ) : null}
-            {forYouLoading && !forYouLoaded ? (
+            {forYouError ? <Alert tone="error" className="my-4">{forYouError}</Alert> : null}
+            {!forYouLoaded && !forYouError ? (
               <p className="py-8 text-sm text-muted">{t('loadingFeed')}</p>
             ) : forYouItems.length > 0 ? (
               <>
@@ -337,7 +353,8 @@ export function HomeDiscovery({ initialLatest, latestHeading, allArticlesLabel }
 
         {activeTab === 'following' ? (
           <div role="tabpanel" className="mt-2">
-            {followingLoading && !followingLoaded ? (
+            {followingError ? <Alert tone="error" className="my-4">{followingError}</Alert> : null}
+            {!followingLoaded && !followingError ? (
               <p className="py-8 text-sm text-muted">{t('loadingFeed')}</p>
             ) : followingItems.length > 0 ? (
               <>
@@ -369,11 +386,11 @@ export function HomeDiscovery({ initialLatest, latestHeading, allArticlesLabel }
                   followingCount === 0 ? t('followingEmptyNoAuthorsBody') : t('followingEmptyBody')
                 }
                 action={
-                  <Link href="/articles">
-                    <Button variant="secondary" size="sm">
-                      {t('browseArticles')}
-                    </Button>
-                  </Link>
+                  <Button asChild variant="secondary" size="sm">
+                    <Link href={followingCount === 0 ? '/authors' : '/articles'}>
+                      {followingCount === 0 ? t('discoverAuthors') : t('browseArticles')}
+                    </Link>
+                  </Button>
                 }
                 className="my-8"
               />
