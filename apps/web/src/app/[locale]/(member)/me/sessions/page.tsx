@@ -1,7 +1,10 @@
 import { setRequestLocale } from 'next-intl/server';
 import { SessionsPanel } from '@/features/account/sessions-panel';
+import { privatePageMetadata } from '@/features/public/metadata';
 
 export const instant = false;
+
+export const metadata = privatePageMetadata('Active sessions');
 
 export default async function SessionsPage({
   params,

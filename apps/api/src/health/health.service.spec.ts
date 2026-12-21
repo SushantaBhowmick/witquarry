@@ -52,8 +52,8 @@ function prisma(
   } as unknown as PrismaService;
 }
 
-function logger(): AppLogger {
+function logger(): AppLogger & { error: ReturnType<typeof vi.fn> } {
   return {
     error: vi.fn(),
-  } as unknown as AppLogger;
+  } as unknown as AppLogger & { error: ReturnType<typeof vi.fn> };
 }

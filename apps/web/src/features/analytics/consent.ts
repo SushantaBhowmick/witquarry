@@ -1,5 +1,7 @@
 'use client';
 
+import { refreshClientSession } from '@/lib/api/client';
+
 const CONSENT_STORAGE_KEY = 'wq_analytics_consent';
 const CONSENT_EVENT = 'wq:analytics-consent-changed';
 
@@ -24,6 +26,16 @@ export function writeAnalyticsConsent(state: 'granted' | 'denied'): void {
     // Ignore storage access errors
   }
   window.dispatchEvent(new CustomEvent(CONSENT_EVENT, { detail: state }));
+}
+
+export function clearAnalyticsConsent(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.removeItem(CONSENT_STORAGE_KEY);
+  } catch {
+    // Ignore storage access errors
+  }
+  window.dispatchEvent(new CustomEvent(CONSENT_EVENT, { detail: 'unset' }));
 }
 
 export function subscribeAnalyticsConsent(cb: (state: AnalyticsConsentState) => void): () => void {
@@ -63,17 +75,34 @@ export type AnalyticsEventPayload = {
   progressPercent?: number;
 };
 
+let ingestChain: Promise<void> = Promise.resolve();
+
+async function postAnalyticsEvent(payload: AnalyticsEventPayload): Promise<Response> {
+  return fetch('/api/v1/analytics/events', {
+    method: 'POST',
+    credentials: 'include',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ ...payload, consentGranted: true }),
+    keepalive: true,
+  });
+}
+
 export async function sendAnalyticsEvent(payload: AnalyticsEventPayload): Promise<void> {
   if (readAnalyticsConsent() !== 'granted') return;
-  try {
-    await fetch('/api/v1/analytics/events', {
-      method: 'POST',
-      credentials: 'include',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ ...payload, consentGranted: true }),
-      keepalive: true,
-    });
-  } catch {
-    // Analytics must never obstruct reading.
-  }
+  const run = async () => {
+    if (readAnalyticsConsent() !== 'granted') return;
+    try {
+      let response = await postAnalyticsEvent(payload);
+      if (response.status === 401 && (await refreshClientSession())) {
+        if (readAnalyticsConsent() !== 'granted') return;
+        response = await postAnalyticsEvent(payload);
+      }
+      // Consume the body so the browser can reuse the connection.
+      await response.arrayBuffer().catch(() => undefined);
+    } catch {
+      // Analytics must never obstruct reading.
+    }
+  };
+  ingestChain = ingestChain.then(run, run);
+  await ingestChain;
 }

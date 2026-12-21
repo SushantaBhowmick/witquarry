@@ -64,7 +64,7 @@ export class LocalStorage implements ObjectStorage {
 
   constructor(private readonly root: string) {}
 
-  async put(key: string, body: Buffer): Promise<void> {
+  async put(key: string, body: Buffer, _contentType: string): Promise<void> {
     const file = this.resolve(key);
     await guard(async () => {
       await mkdir(path.dirname(file), { recursive: true });

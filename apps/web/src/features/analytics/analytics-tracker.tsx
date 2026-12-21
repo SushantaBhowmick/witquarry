@@ -7,6 +7,7 @@ import { apiRequest } from '@/lib/api/client';
 import { useHydrated, useViewer } from '@/features/public/viewer';
 import { Button } from '@/components/ui/button';
 import {
+  clearAnalyticsConsent,
   createEventId,
   readAnalyticsConsent,
   sendAnalyticsEvent,
@@ -23,24 +24,46 @@ function useAnalyticsConsent(): AnalyticsConsentState {
   );
 }
 
+/** Survives remounts of this tracker within one page load, not a full reload. */
+let lastTrackedPath: string | null = null;
+
 export function PublicAnalyticsTracker() {
   const pathname = usePathname();
   const hydrated = useHydrated();
   const viewer = useViewer();
   const status = viewer?.status;
+  const userId = viewer?.user?.id;
   const t = useTranslations('analytics');
 
   const consent = useAnalyticsConsent();
-  const lastTrackedPathRef = useRef<string | null>(null);
+  const choiceEpochRef = useRef(0);
+  const lastUserIdRef = useRef<string | undefined>(undefined);
 
-  // Sync account-level preference when signed in
+  // Sync account-level preference when signed in. Default-off is not a device decline.
   useEffect(() => {
-    if (status !== 'authenticated') return;
+    if (status !== 'authenticated' || !userId) return;
+    const switched = lastUserIdRef.current !== undefined && lastUserIdRef.current !== userId;
+    lastUserIdRef.current = userId;
+    if (switched) {
+      clearAnalyticsConsent();
+    }
     let cancelled = false;
+    const epoch = choiceEpochRef.current;
     void apiRequest<{ analyticsEnabled: boolean }>('/me/analytics-preference')
       .then((res) => {
-        if (cancelled) return;
-        writeAnalyticsConsent(res.analyticsEnabled ? 'granted' : 'denied');
+        if (cancelled || epoch !== choiceEpochRef.current) return;
+        if (res.analyticsEnabled) {
+          writeAnalyticsConsent('granted');
+          return;
+        }
+        // A guest Allow is stored only on this device until sign-in persists it.
+        if (!switched && readAnalyticsConsent() === 'granted') {
+          void apiRequest('/me/analytics-preference', {
+            method: 'PATCH',
+            csrf: true,
+            body: { analyticsEnabled: true },
+          }).catch(() => undefined);
+        }
       })
       .catch(() => {
         // Non-blocking
@@ -48,13 +71,13 @@ export function PublicAnalyticsTracker() {
     return () => {
       cancelled = true;
     };
-  }, [status]);
+  }, [status, userId]);
 
-  // Track genuine public route navigations without duplicating repeated renders
+  // Track genuine public route navigations without duplicating remounts
   useEffect(() => {
     if (!hydrated || consent !== 'granted' || !pathname) return;
-    if (lastTrackedPathRef.current === pathname) return;
-    lastTrackedPathRef.current = pathname;
+    if (lastTrackedPath === pathname) return;
+    lastTrackedPath = pathname;
 
     const params = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
     void sendAnalyticsEvent({
@@ -69,6 +92,7 @@ export function PublicAnalyticsTracker() {
   }, [consent, hydrated, pathname]);
 
   async function handleChoice(choice: 'granted' | 'denied') {
+    choiceEpochRef.current += 1;
     writeAnalyticsConsent(choice);
     if (status === 'authenticated') {
       await apiRequest('/me/analytics-preference', {

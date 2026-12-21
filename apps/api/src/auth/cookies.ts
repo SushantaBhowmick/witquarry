@@ -3,7 +3,9 @@ import type { CookieOptions, Request, Response } from 'express';
 export const ACCESS_COOKIE = 'wq_access';
 export const REFRESH_COOKIE = 'wq_refresh';
 export const MFA_COOKIE = 'wq_mfa';
+export const OAUTH_COOKIE = 'wq_oauth';
 export const REFRESH_COOKIE_PATH = '/api/v1/auth';
+export const OAUTH_COOKIE_PATH = '/api/v1/auth/google';
 
 type CookieFlags = {
   secure: boolean;
@@ -69,6 +71,22 @@ export function clearAuthCookies(response: Response, secure: boolean): void {
 
 export function clearMfaCookie(response: Response, secure: boolean): void {
   response.clearCookie(MFA_COOKIE, clearOptions(secure, REFRESH_COOKIE_PATH));
+}
+
+export function writeOAuthCookie(
+  response: Response,
+  state: string,
+  secure: boolean,
+): void {
+  response.cookie(
+    OAUTH_COOKIE,
+    state,
+    baseOptions(secure, OAUTH_COOKIE_PATH, 10 * 60 * 1000),
+  );
+}
+
+export function clearOAuthCookie(response: Response, secure: boolean): void {
+  response.clearCookie(OAUTH_COOKIE, clearOptions(secure, OAUTH_COOKIE_PATH));
 }
 
 function clearOptions(secure: boolean, path: string): CookieOptions {

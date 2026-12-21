@@ -69,8 +69,37 @@ type Props = {
   allArticlesLabel: string;
 };
 
-export function HomeDiscovery({ initialLatest, latestHeading, allArticlesLabel }: Props) {
-  const status = useViewer()?.status;
+export function HomeDiscovery(props: Props) {
+  const viewer = useViewer();
+  const userId = viewer?.status === 'authenticated' ? viewer.user?.id : undefined;
+  if (!userId) {
+    return <GuestLatest {...props} />;
+  }
+  return <AuthenticatedHomeDiscovery key={userId} {...props} />;
+}
+
+function GuestLatest({ initialLatest, latestHeading, allArticlesLabel }: Props) {
+  if (initialLatest.length === 0) return <div />;
+  return (
+    <section aria-labelledby="latest-heading">
+      <div className="mb-4 flex items-baseline justify-between gap-4 border-b border-border pb-3">
+        <h2 id="latest-heading" className="text-xs font-semibold tracking-[0.08em] text-subtle uppercase">
+          {latestHeading}
+        </h2>
+        <Link href="/articles" className="text-sm font-medium text-primary no-underline hover:underline">
+          {allArticlesLabel}
+        </Link>
+      </div>
+      <div>
+        {initialLatest.map((article) => (
+          <DiscoveryArticleRow key={article.id} article={article} />
+        ))}
+      </div>
+    </section>
+  );
+}
+
+function AuthenticatedHomeDiscovery({ initialLatest, allArticlesLabel }: Props) {
   const t = useTranslations('discovery');
 
   const [activeTab, setActiveTab] = useState<FeedTab>('for-you');
@@ -129,7 +158,6 @@ export function HomeDiscovery({ initialLatest, latestHeading, allArticlesLabel }
   }, [t]);
 
   useEffect(() => {
-    if (status !== 'authenticated') return;
     let cancelled = false;
     void Promise.all([
       apiRequest<ContinueReadingItem[]>('/me/reading-progress?limit=6').catch(() => []),
@@ -152,7 +180,7 @@ export function HomeDiscovery({ initialLatest, latestHeading, allArticlesLabel }
     return () => {
       cancelled = true;
     };
-  }, [status, t]);
+  }, [t]);
 
   const handleSelectTab = (tab: FeedTab) => {
     setActiveTab(tab);
@@ -160,28 +188,6 @@ export function HomeDiscovery({ initialLatest, latestHeading, allArticlesLabel }
       void loadFollowing(1, false);
     }
   };
-
-  // Anonymous visitors and SSR render the standard Latest section with zero personalization overhead.
-  if (status !== 'authenticated') {
-    if (initialLatest.length === 0) return <div />;
-    return (
-      <section aria-labelledby="latest-heading">
-        <div className="mb-4 flex items-baseline justify-between gap-4 border-b border-border pb-3">
-          <h2 id="latest-heading" className="text-xs font-semibold tracking-[0.08em] text-subtle uppercase">
-            {latestHeading}
-          </h2>
-          <Link href="/articles" className="text-sm font-medium text-primary no-underline hover:underline">
-            {allArticlesLabel}
-          </Link>
-        </div>
-        <div>
-          {initialLatest.map((article) => (
-            <DiscoveryArticleRow key={article.id} article={article} />
-          ))}
-        </div>
-      </section>
-    );
-  }
 
   return (
     <div className="space-y-10">

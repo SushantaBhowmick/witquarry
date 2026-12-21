@@ -10,7 +10,7 @@ describe('formatLogEntry', () => {
     requestId: 'b6c2e4a0-1f3d-4a5b-8c7d-123456789abc',
     errorCode: 'INTERNAL_ERROR',
     stack: 'Error: postgresql://app:local-password@127.0.0.1:5432/witquarry',
-  };
+  } as const;
 
   it('writes structured production logs without secrets', () => {
     const line = formatLogEntry(entry, 'production');

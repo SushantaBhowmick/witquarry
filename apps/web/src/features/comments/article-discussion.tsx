@@ -13,6 +13,7 @@ import { withReturnTo } from '@/lib/auth/return-to';
 import type { PublicArticleComments, PublicCommentItem } from '@/lib/public/types';
 import { Avatar } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
+import { Dialog } from '@/components/ui/dialog';
 
 const COMMENT_MAX = 2000;
 const REPORT_REASONS = ['SPAM', 'HARASSMENT', 'HATE', 'INAPPROPRIATE', 'PRIVACY', 'OTHER'] as const;
@@ -53,6 +54,8 @@ export function ArticleDiscussion({ articleId, slug, initial, initialMeta }: Art
   const [body, setBody] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
+  const [pendingDelete, setPendingDelete] = useState<PublicCommentItem | null>(null);
+  const [deleting, setDeleting] = useState(false);
 
   // Per-thread UI state
   const [repliesByRoot, setRepliesByRoot] = useState<Record<string, { items: PublicCommentItem[]; page: number; total: number; open: boolean; loading: boolean }>>({});
@@ -264,7 +267,7 @@ export function ArticleDiscussion({ articleId, slug, initial, initialMeta }: Art
   }
 
   async function handleDelete(comment: PublicCommentItem) {
-    if (!window.confirm(t('deleteConfirm'))) return;
+    setDeleting(true);
     try {
       await apiRequest(`/comments/${comment.id}`, { method: 'DELETE', csrf: true });
       setVisibleCount((c) => Math.max(0, c - 1));
@@ -300,6 +303,9 @@ export function ArticleDiscussion({ articleId, slug, initial, initialMeta }: Art
       }
     } catch (err) {
       toast.error(isApiError(err) ? err.message : t('errorGeneric'));
+    } finally {
+      setDeleting(false);
+      setPendingDelete(null);
     }
   }
 
@@ -446,7 +452,7 @@ export function ArticleDiscussion({ articleId, slug, initial, initialMeta }: Art
                 <button
                   type="button"
                   className="inline-flex items-center gap-1 hover:text-accent"
-                  onClick={() => void handleDelete(comment)}
+                  onClick={() => setPendingDelete(comment)}
                 >
                   <Trash2 className="size-3.5" aria-hidden />
                   {t('delete')}
@@ -688,6 +694,22 @@ export function ArticleDiscussion({ articleId, slug, initial, initialMeta }: Art
           </div>
         ) : null}
       </div>
+      <Dialog
+        open={pendingDelete !== null}
+        onOpenChange={(open) => {
+          if (!open && !deleting) setPendingDelete(null);
+        }}
+        title={t('deleteTitle')}
+        description={t('deleteConfirm')}
+        cancelLabel={t('cancel')}
+        confirmLabel={t('delete')}
+        danger
+        keepOpen
+        loading={deleting}
+        onConfirm={() => {
+          if (pendingDelete) void handleDelete(pendingDelete);
+        }}
+      />
     </section>
   );
 }

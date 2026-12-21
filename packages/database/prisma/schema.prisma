@@ -150,6 +150,8 @@ model User {
   readingProgress        ArticleReadingProgress[]
 
   @@index([avatarAssetId])
+  @@index([status])
+  @@index([createdAt])
   @@map("users")
 }
 
@@ -455,6 +457,7 @@ model AuthorProfile {
 
   @@index([status, onboardedAt])
   @@index([onboardedAt])
+  @@index([createdAt])
   @@index([avatarAssetId])
   @@map("author_profiles")
 }
@@ -737,6 +740,8 @@ model ArticleRevision {
   @@index([localeId, kind, version])
   @@index([coverAssetId])
   @@index([categoryId])
+  @@index([topicIds], type: Gin)
+  @@index([tagIds], type: Gin)
   @@map("article_revisions")
 }
 
@@ -840,6 +845,7 @@ model ArticlePublication {
   actor      User?                @relation("PublicationActor", fields: [actorId], references: [id], onDelete: SetNull)
 
   @@index([localeId, createdAt])
+  @@index([createdAt])
   @@index([revisionId])
   @@index([submissionId])
   @@map("article_publications")

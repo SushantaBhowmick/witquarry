@@ -13,6 +13,8 @@ import {
 const QUALIFIED_MIN_SECONDS = 30;
 const QUALIFIED_MIN_PROGRESS = 50;
 
+let lastArticleViewKey: string | null = null;
+
 type Props = {
   articleId: string;
   publishedRevisionId: string;
@@ -35,6 +37,12 @@ export function ArticleAnalyticsTracker({ articleId, publishedRevisionId, target
 
     const sendArticleViewIfNeeded = () => {
       if (consent !== 'granted' || sentViewRef.current || !pathname) return;
+      const viewKey = `${articleId}:${pathname}`;
+      if (lastArticleViewKey === viewKey) {
+        sentViewRef.current = true;
+        return;
+      }
+      lastArticleViewKey = viewKey;
       sentViewRef.current = true;
       void sendAnalyticsEvent({
         eventId: createEventId(),

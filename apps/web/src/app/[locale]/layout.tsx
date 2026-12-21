@@ -1,10 +1,16 @@
+import type { Metadata } from 'next';
 import { hasLocale } from 'next-intl';
 import { getMessages, getTranslations, setRequestLocale } from 'next-intl/server';
 import { notFound } from 'next/navigation';
 import { DocumentShell } from '@/components/layouts/document-shell';
+import { SITE_NAME } from '@/features/public/metadata';
 import { routing } from '@/i18n/routing';
 
 export const instant = false;
+
+export const metadata: Metadata = {
+  title: SITE_NAME,
+};
 
 export function generateStaticParams() {
   return routing.locales.map((locale) => ({ locale }));

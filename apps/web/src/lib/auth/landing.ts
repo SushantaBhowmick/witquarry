@@ -20,9 +20,15 @@ export async function landingPath(returnTo: string | null, locale: string): Prom
   return target;
 }
 
-/** Splits a locale-prefixed path for the next-intl router. */
+/** Splits a locale-prefixed path for the next-intl router, keeping query and hash. */
 export function splitLocalePath(path: string): { pathname: string; locale: string } {
-  const [pathname, query = ''] = path.split('?');
+  const hashIndex = path.indexOf('#');
+  const hash = hashIndex >= 0 ? path.slice(hashIndex) : '';
+  const withoutHash = hashIndex >= 0 ? path.slice(0, hashIndex) : path;
+  const [pathname, query = ''] = withoutHash.split('?');
   const [, locale = 'en', ...rest] = (pathname ?? '').split('/');
-  return { pathname: `/${rest.join('/')}${query ? `?${query}` : ''}`, locale };
+  return {
+    pathname: `/${rest.join('/')}${query ? `?${query}` : ''}${hash}`,
+    locale,
+  };
 }

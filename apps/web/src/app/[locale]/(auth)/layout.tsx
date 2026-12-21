@@ -7,6 +7,7 @@ import { StrataArt } from '@/components/brand/strata-art';
 export const instant = false;
 
 export const metadata: Metadata = {
+  title: 'Witquarry',
   robots: { index: false, follow: false },
   referrer: 'no-referrer',
 };

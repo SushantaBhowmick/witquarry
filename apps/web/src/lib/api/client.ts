@@ -20,6 +20,19 @@ type RequestOptions = {
 
 let csrfToken: string | null = null;
 let refreshPromise: Promise<boolean> | null = null;
+let authGeneration = 0;
+
+const NO_REFRESH_RETRY_PATHS = new Set([
+  '/auth/refresh',
+  '/auth/login',
+  '/auth/register',
+  '/auth/logout',
+  '/auth/mfa/verify',
+  '/auth/mfa/recover',
+  '/auth/verify-email',
+  '/auth/reset-password',
+  '/auth/forgot-password',
+]);
 
 type AuthEvent =
   | { type: 'session-cleared' }
@@ -50,11 +63,20 @@ export function subscribeAuthEvents(
 }
 
 function publish(event: AuthEvent): void {
-  authChannel()?.postMessage(event);
+  const channel = authChannel();
+  if (!channel) return;
+  channel.postMessage(event);
+  channel.close();
+}
+
+/** Drop cached CSRF/session retry state without notifying other tabs. */
+export function dropClientAuthState(): void {
+  authGeneration += 1;
+  csrfToken = null;
 }
 
 export function clearClientAuthState(): void {
-  csrfToken = null;
+  dropClientAuthState();
   publish({ type: 'session-cleared' });
 }
 
@@ -70,6 +92,17 @@ async function readJson(response: Response): Promise<unknown> {
   }
 }
 
+function errorBodyFrom(payload: unknown, response: Response) {
+  const failure = payload as ApiFailure | null;
+  return (
+    failure?.error ?? {
+      code: 'GENERIC',
+      message: response.statusText || 'Request failed',
+      requestId: response.headers.get('x-request-id') ?? 'unknown',
+    }
+  );
+}
+
 export async function ensureCsrf(): Promise<string> {
   if (csrfToken) {
     return csrfToken;
@@ -82,21 +115,34 @@ export async function ensureCsrf(): Promise<string> {
   return csrfToken;
 }
 
+export async function refreshClientSession(): Promise<boolean> {
+  return refreshSession();
+}
+
 async function refreshSession(): Promise<boolean> {
   if (refreshPromise) {
     return refreshPromise;
   }
 
   const run = async (): Promise<boolean> => {
+    const startGeneration = authGeneration;
     try {
       csrfToken = null;
       await ensureCsrf();
+      if (authGeneration !== startGeneration) {
+        return false;
+      }
       await apiRequest<{ status: string }>('/auth/refresh', {
         method: 'POST',
         body: {},
         csrf: true,
         retry: false,
       });
+      if (authGeneration !== startGeneration) {
+        csrfToken = null;
+        return false;
+      }
+      csrfToken = null;
       publish({ type: 'session-refreshed' });
       return true;
     } catch (error) {
@@ -123,6 +169,7 @@ export async function apiRequest<T>(
   path: string,
   options: RequestOptions = {},
 ): Promise<T> {
+  const startGeneration = authGeneration;
   const method = options.method ?? (options.body === undefined ? 'GET' : 'POST');
   const headers: Record<string, string> = {
     Accept: 'application/json',
@@ -154,28 +201,37 @@ export async function apiRequest<T>(
     });
   }
 
+  let payload: unknown;
   if (
     response.status === 401 &&
     options.retry !== false &&
-    path !== '/auth/refresh' &&
-    path !== '/auth/login' &&
-    path !== '/auth/register' &&
-    path !== '/auth/logout'
+    authGeneration === startGeneration &&
+    !NO_REFRESH_RETRY_PATHS.has(path)
   ) {
-    const refreshed = await refreshSession();
-    if (refreshed) {
-      return apiRequest<T>(path, { ...options, retry: false });
+    payload = await readJson(response);
+    const code = errorBodyFrom(payload, response).code;
+    // Guard 401s happen before the handler. Handler 401s such as MFA_INVALID already ran.
+    if (code === 'UNAUTHORIZED') {
+      const refreshed = await refreshSession();
+      if (refreshed && authGeneration === startGeneration) {
+        return apiRequest<T>(path, { ...options, retry: false });
+      }
     }
+  } else {
+    payload = await readJson(response);
   }
 
-  const payload = await readJson(response);
   if (!response.ok) {
-    const failure = payload as ApiFailure | null;
-    const errorBody = failure?.error ?? {
-      code: 'GENERIC',
-      message: response.statusText || 'Request failed',
-      requestId: response.headers.get('x-request-id') ?? 'unknown',
-    };
+    const errorBody = errorBodyFrom(payload, response);
+    if (
+      errorBody.code === 'CSRF_INVALID' &&
+      options.csrf &&
+      options.retry !== false &&
+      authGeneration === startGeneration
+    ) {
+      csrfToken = null;
+      return apiRequest<T>(path, { ...options, retry: false });
+    }
     if (errorBody.code === 'CSRF_INVALID') {
       csrfToken = null;
     }
@@ -243,8 +299,20 @@ export async function uploadFile<T>(
   file: File,
   options: UploadOptions = {},
 ): Promise<T> {
+  const startGeneration = authGeneration;
   let result = await sendUpload(path, file, await ensureCsrf(), options);
-  if (result.status === 401 && (await refreshSession())) {
+  const firstError = (result.payload as ApiFailure | null)?.error;
+  if (
+    result.status === 401 &&
+    firstError?.code === 'UNAUTHORIZED' &&
+    authGeneration === startGeneration &&
+    (await refreshSession()) &&
+    authGeneration === startGeneration
+  ) {
+    options.onProgress?.(0);
+    result = await sendUpload(path, file, await ensureCsrf(), options);
+  } else if (result.status === 403 && firstError?.code === 'CSRF_INVALID' && authGeneration === startGeneration) {
+    csrfToken = null;
     options.onProgress?.(0);
     result = await sendUpload(path, file, await ensureCsrf(), options);
   }

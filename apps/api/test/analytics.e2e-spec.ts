@@ -380,4 +380,20 @@ describe('First-party analytics & author/admin dashboards (M1.4.4)', () => {
     },
     LONG,
   );
+
+  it('rejects public ingest when an access cookie is present but the session is not authenticated', async () => {
+    const rejected = await guest()
+      .post('/api/v1/analytics/events')
+      .set('Origin', ORIGIN)
+      .set('Cookie', 'wq_access=not-a-valid-access-token')
+      .send({
+        eventId: randomUUID(),
+        eventType: 'PAGE_VIEW',
+        routePath: '/en',
+        consentGranted: true,
+      })
+      .expect(401);
+    expect(rejected.body.error.code).toBe('UNAUTHORIZED');
+    expect(await prisma.client.analyticsEvent.count()).toBe(0);
+  });
 });

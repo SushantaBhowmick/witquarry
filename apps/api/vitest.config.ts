@@ -11,5 +11,8 @@ export default defineConfig({
     env: {
       NODE_ENV: 'test',
     },
+    // Forked workers intermittently exit without an error on Windows; threads are stable.
+    pool: 'threads',
+    fileParallelism: false,
   },
 });

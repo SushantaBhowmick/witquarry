@@ -57,6 +57,15 @@ export function withSiteName(title: string): string {
   return `${title} · ${SITE_NAME}`;
 }
 
+/** Private, auth, and staff pages: a document title plus noindex. */
+export function privatePageMetadata(title: string): Metadata {
+  return {
+    title: withSiteName(title),
+    robots: { index: false, follow: false },
+    referrer: 'no-referrer',
+  };
+}
+
 export const ORGANIZATION = {
   '@type': 'Organization',
   name: SITE_NAME,

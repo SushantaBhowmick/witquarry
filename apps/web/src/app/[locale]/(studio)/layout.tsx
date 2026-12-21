@@ -7,6 +7,7 @@ export const instant = false;
 
 /** Private writing studio: full-width, distraction-free, never indexed. */
 export const metadata: Metadata = {
+  title: 'Article editor · Witquarry',
   robots: { index: false, follow: false },
   referrer: 'no-referrer',
 };

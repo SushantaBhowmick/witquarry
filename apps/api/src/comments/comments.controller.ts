@@ -1,6 +1,7 @@
-import { Body, Controller, Delete, Get, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, ParseUUIDPipe, Patch, Post, Query, Req } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
-import { CurrentUser, Public, type AuthState } from '../auth/auth-state.js';
+import { CurrentUser, Public, type AuthRequest, type AuthState } from '../auth/auth-state.js';
+import { RateLimitService } from '../auth/rate-limit.service.js';
 import { authError } from '../auth/http.js';
 import { ResponseEnvelope } from '../common/response.js';
 import { PublicPageQueryDto, isPublicSlug, publicPaging } from '../public/dto.js';
@@ -10,12 +11,20 @@ import { CreateCommentDto, ReportCommentDto, UpdateCommentDto } from './dto.js';
 @ApiTags('Comments')
 @Controller()
 export class CommentsController {
-  constructor(private readonly comments: CommentsService) {}
+  constructor(
+    private readonly comments: CommentsService,
+    private readonly rateLimit: RateLimitService,
+  ) {}
 
   @Public()
   @Get('public/articles/:slug/comments')
   @ApiOperation({ summary: 'List public root comments for a live article' })
-  async listArticleComments(@Param('slug') slug: string, @Query() query: PublicPageQueryDto) {
+  async listArticleComments(
+    @Param('slug') slug: string,
+    @Query() query: PublicPageQueryDto,
+    @Req() request: AuthRequest,
+  ) {
+    this.rateLimit.consume('public-read', request.ip || 'local', 1200, 60);
     if (!isPublicSlug(slug)) {
       throw authError(404, 'ARTICLE_NOT_FOUND', 'The requested article was not found');
     }
@@ -31,7 +40,9 @@ export class CommentsController {
     @Param('slug') slug: string,
     @Param('id', ParseUUIDPipe) id: string,
     @Query() query: PublicPageQueryDto,
+    @Req() request: AuthRequest,
   ) {
+    this.rateLimit.consume('public-read', request.ip || 'local', 1200, 60);
     if (!isPublicSlug(slug)) {
       throw authError(404, 'ARTICLE_NOT_FOUND', 'The requested article was not found');
     }

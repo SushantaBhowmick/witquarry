@@ -161,6 +161,7 @@ function ArticleWorkspace({ detail }: { detail: ArticleDetail | null }) {
   const [busy, setBusy] = useState<'save' | 'reload' | 'overwrite' | 'unarchive' | null>(null);
   const [editorial, setEditorial] = useState<EditorialSummary>(detail?.editorial ?? NEW_ARTICLE_EDITORIAL);
   const [submitOpen, setSubmitOpen] = useState(false);
+  const [pendingLeaveHref, setPendingLeaveHref] = useState<string | null>(null);
   const editorialRef = useRef(editorial);
   useEffect(() => {
     editorialRef.current = editorial;
@@ -396,10 +397,9 @@ function ArticleWorkspace({ detail }: { detail: ArticleDetail | null }) {
       ) {
         return;
       }
-      if (!window.confirm(t('leaveConfirm'))) {
-        event.preventDefault();
-        event.stopPropagation();
-      }
+      event.preventDefault();
+      event.stopPropagation();
+      setPendingLeaveHref(anchor.href);
     };
     window.addEventListener('keydown', onKey);
     document.addEventListener('click', onClick, true);
@@ -407,7 +407,7 @@ function ArticleWorkspace({ detail }: { detail: ArticleDetail | null }) {
       window.removeEventListener('keydown', onKey);
       document.removeEventListener('click', onClick, true);
     };
-  }, [archived, editorial.state, isDirty, t]);
+  }, [archived, editorial.state, isDirty]);
 
   const disabled = archived || editorial.state === 'IN_REVIEW';
   const minutes = readingMinutes(wordCount);
@@ -607,6 +607,23 @@ function ArticleWorkspace({ detail }: { detail: ArticleDetail | null }) {
           <p className="pt-1 text-[0.8125rem] text-muted">{t('conflictHint')}</p>
         </div>
       </Dialog>
+
+      <Dialog
+        open={pendingLeaveHref !== null}
+        onOpenChange={(open) => {
+          if (!open) setPendingLeaveHref(null);
+        }}
+        title={t('leaveTitle')}
+        description={t('leaveConfirm')}
+        cancelLabel={t('cancel')}
+        confirmLabel={t('leaveAction')}
+        danger
+        onConfirm={() => {
+          if (pendingLeaveHref) {
+            window.location.assign(pendingLeaveHref);
+          }
+        }}
+      />
     </div>
   );
 }

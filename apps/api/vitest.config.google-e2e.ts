@@ -12,6 +12,7 @@ export default defineConfig({
     include: ['test/google.e2e-spec.ts'],
     globalSetup: ['./test/global-setup.ts'],
     fileParallelism: false,
+    pool: 'threads',
     env: {
       NODE_ENV: 'test',
       DATABASE_URL: testDatabaseUrl(),

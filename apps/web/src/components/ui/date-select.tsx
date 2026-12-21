@@ -2,7 +2,7 @@
 
 import { useLocale } from 'next-intl';
 import { cn } from '@/lib/utils';
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from './select';
 
 type Parts = { day: string; month: string; year: string };
@@ -50,11 +50,11 @@ export function DateSelect({
   'aria-invalid'?: boolean | 'true' | 'false';
 }) {
   const locale = useLocale();
-  const [parts, setParts] = useState<Parts>(() => split(value));
-
-  useEffect(() => {
-    setParts(split(value));
-  }, [value]);
+  const [draft, setDraft] = useState<{ source: string; parts: Parts }>(() => ({
+    source: value,
+    parts: split(value),
+  }));
+  const parts = draft.source === value ? draft.parts : split(value);
 
   const months = useMemo(() => {
     const format = new Intl.DateTimeFormat(locale, { month: 'long', timeZone: 'UTC' });
@@ -76,8 +76,9 @@ export function DateSelect({
     if (next.day && Number(next.day) > daysIn(next.year, next.month)) {
       next.day = '';
     }
-    setParts(next);
-    onChange(next.day && next.month && next.year ? `${next.year}-${next.month}-${next.day}` : '');
+    const emitted = next.day && next.month && next.year ? `${next.year}-${next.month}-${next.day}` : '';
+    setDraft({ source: emitted, parts: next });
+    onChange(emitted);
   }
 
   const shared = {

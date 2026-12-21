@@ -570,9 +570,9 @@ export class DiscoveryService {
       return { recorded: false, reason: 'HISTORY_DISABLED' };
     }
 
-    if (preference.historyClearedAt && input.sessionStartedAt) {
-      const started = new Date(input.sessionStartedAt);
-      if (!Number.isNaN(started.getTime()) && started < preference.historyClearedAt) {
+    if (preference.historyClearedAt) {
+      const started = input.sessionStartedAt ? new Date(input.sessionStartedAt) : null;
+      if (!started || Number.isNaN(started.getTime()) || started < preference.historyClearedAt) {
         return { recorded: false, reason: 'STALE_AFTER_CLEAR' };
       }
     }

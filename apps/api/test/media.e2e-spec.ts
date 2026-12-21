@@ -544,7 +544,10 @@ describe('Media, profile photos and taxonomy', () => {
   }
 });
 
-function binary(response: NodeJS.ReadableStream, done: (error: Error | null, body: Buffer) => void) {
+function binary(
+  response: { on(event: 'data', listener: (chunk: Buffer) => void): void; on(event: 'end', listener: () => void): void },
+  done: (error: Error | null, body: Buffer) => void,
+) {
   const chunks: Buffer[] = [];
   response.on('data', (chunk: Buffer) => chunks.push(chunk));
   response.on('end', () => done(null, Buffer.concat(chunks)));

@@ -85,6 +85,21 @@ describe('Google sign-in', () => {
     expect(blocked.body.error.code).toBe('LAST_LOGIN_METHOD');
   });
 
+  it('rejects a callback that is not bound to the initiating browser', async () => {
+    const server = app.getHttpServer();
+    const start = await request(server)
+      .get('/api/v1/auth/google/start')
+      .expect(302);
+    const state = new URL(start.headers.location ?? '').searchParams.get('state');
+    const unbound = await request(server)
+      .get('/api/v1/auth/google/callback')
+      .query({ code: 'fake-code', state })
+      .expect(302);
+    expect(unbound.headers.location).toContain('error=OAUTH_FAILED');
+    expect(cookieHeader(unbound)).not.toContain('wq_access=ey');
+    expect(await prisma.client.user.count()).toBe(0);
+  });
+
   it('does not issue a privileged session from Google before MFA', async () => {
     const server = app.getHttpServer();
     const agent = request.agent(server);
@@ -167,6 +182,7 @@ describe('Google sign-in', () => {
     );
     return request(server)
       .get('/api/v1/auth/google/callback')
+      .set('Cookie', cookieHeader(start).split('\n').map((item) => item.split(';')[0]).join('; '))
       .query({ code: 'fake-code', state })
       .expect(302);
   }

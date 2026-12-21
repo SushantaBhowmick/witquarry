@@ -2,7 +2,8 @@ import { Body, Controller, Get, HttpCode, Patch, Post, Req, Res } from '@nestjs/
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import type { Response } from 'express';
 import { CurrentUser, OriginOnly, Public, type AuthRequest, type AuthState } from '../auth/auth-state.js';
-import { authError } from '../auth/http.js';
+import { ACCESS_COOKIE, readCookie } from '../auth/cookies.js';
+import { authError, unauthorized } from '../auth/http.js';
 import { RateLimitService } from '../auth/rate-limit.service.js';
 import { AppConfigService } from '../config/app-config.service.js';
 import { AnalyticsService } from './analytics.service.js';
@@ -58,6 +59,11 @@ export class AnalyticsController {
     this.rateLimit.consume('analytics-ingest', ip, INGEST_LIMIT_PER_MIN, 60);
 
     const cookies = parseCookies(req.headers.cookie);
+    // Public routes ignore a stale access cookie. A signed-in reader whose access
+    // token expired must refresh rather than be counted as anonymous.
+    if (readCookie(req, ACCESS_COOKIE) && !req.auth) {
+      throw unauthorized();
+    }
     const ownHost = new URL(this.config.webOrigin).hostname;
     const trustProxyGeo = process.env.ANALYTICS_TRUST_PROXY_GEO === 'true';
 

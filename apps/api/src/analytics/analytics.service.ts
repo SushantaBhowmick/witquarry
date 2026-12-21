@@ -3,6 +3,7 @@ import { Injectable } from '@nestjs/common';
 import { Prisma } from '@witquarry/database';
 import { authError } from '../auth/http.js';
 import { PrismaService } from '../database/prisma.service.js';
+import { ARTICLE_LOCALE } from '../articles/article-access.js';
 import { LIVE_ARTICLE } from '../public/public-eligibility.js';
 import {
   ANALYTICS_RAW_RETENTION_DAYS,
@@ -108,6 +109,7 @@ export class AnalyticsService {
       const locale = await this.prisma.client.articleLocale.findFirst({
         where: {
           ...LIVE_ARTICLE,
+          locale: ARTICLE_LOCALE,
           articleId: dto.articleId,
         },
         select: {
@@ -211,25 +213,69 @@ export class AnalyticsService {
     const pageType = classifyPageType(routePath);
     const isAuth = Boolean(ctx.authenticatedUserId);
 
+    const isPageView = dto.eventType === 'PAGE_VIEW';
+    const isArticleView = dto.eventType === 'ARTICLE_VIEW';
+    const isQualifiedRead = dto.eventType === 'QUALIFIED_READ';
+
     try {
-      await this.prisma.client.analyticsEvent.create({
-        data: {
-          eventId: dto.eventId,
-          sessionId: session.id,
-          visitorId,
-          eventType: dto.eventType,
-          pageType,
-          routePath,
-          articleId: isArticleEvent ? dto.articleId! : null,
-          publishedRevisionId: verifiedRevisionId,
-          isAuthenticated: isAuth,
-          trafficSource: session.trafficSource,
-          countryCode: session.countryCode,
-          activeSeconds: dto.eventType === 'QUALIFIED_READ' ? dto.activeSeconds! : null,
-          progressPercent: dto.eventType === 'QUALIFIED_READ' ? dto.progressPercent! : null,
-          eventDate,
-          dedupeKey,
-        },
+      await this.prisma.client.$transaction(async (tx) => {
+        await tx.analyticsEvent.create({
+          data: {
+            eventId: dto.eventId,
+            sessionId: session.id,
+            visitorId,
+            eventType: dto.eventType,
+            pageType,
+            routePath,
+            articleId: isArticleEvent ? dto.articleId! : null,
+            publishedRevisionId: verifiedRevisionId,
+            isAuthenticated: isAuth,
+            trafficSource: session.trafficSource,
+            countryCode: session.countryCode,
+            activeSeconds: dto.eventType === 'QUALIFIED_READ' ? dto.activeSeconds! : null,
+            progressPercent: dto.eventType === 'QUALIFIED_READ' ? dto.progressPercent! : null,
+            eventDate,
+            dedupeKey,
+          },
+        });
+
+        await tx.analyticsDailyPlatform.upsert({
+          where: { date: eventDate },
+          create: {
+            date: eventDate,
+            pageViews: isPageView ? 1 : 0,
+            articleViews: isArticleView ? 1 : 0,
+            qualifiedReads: isQualifiedRead ? 1 : 0,
+            sessions: createdNewSession ? 1 : 0,
+            uniqueVisitors: 1,
+            authenticatedViews: isPageView && isAuth ? 1 : 0,
+            anonymousViews: isPageView && !isAuth ? 1 : 0,
+          },
+          update: {
+            pageViews: isPageView ? { increment: 1 } : undefined,
+            articleViews: isArticleView ? { increment: 1 } : undefined,
+            qualifiedReads: isQualifiedRead ? { increment: 1 } : undefined,
+            sessions: createdNewSession ? { increment: 1 } : undefined,
+            authenticatedViews: isPageView && isAuth ? { increment: 1 } : undefined,
+            anonymousViews: isPageView && !isAuth ? { increment: 1 } : undefined,
+          },
+        });
+
+        if (isArticleEvent && dto.articleId) {
+          await tx.analyticsDailyArticle.upsert({
+            where: { date_articleId: { date: eventDate, articleId: dto.articleId } },
+            create: {
+              date: eventDate,
+              articleId: dto.articleId,
+              articleViews: isArticleView ? 1 : 0,
+              qualifiedReads: isQualifiedRead ? 1 : 0,
+            },
+            update: {
+              articleViews: isArticleView ? { increment: 1 } : undefined,
+              qualifiedReads: isQualifiedRead ? { increment: 1 } : undefined,
+            },
+          });
+        }
       });
     } catch (err) {
       if (isUniqueViolation(err)) {
@@ -241,49 +287,6 @@ export class AnalyticsService {
         };
       }
       throw err;
-    }
-
-    // Increment daily platform aggregate
-    const isPageView = dto.eventType === 'PAGE_VIEW';
-    const isArticleView = dto.eventType === 'ARTICLE_VIEW';
-    const isQualifiedRead = dto.eventType === 'QUALIFIED_READ';
-
-    await this.prisma.client.analyticsDailyPlatform.upsert({
-      where: { date: eventDate },
-      create: {
-        date: eventDate,
-        pageViews: isPageView ? 1 : 0,
-        articleViews: isArticleView ? 1 : 0,
-        qualifiedReads: isQualifiedRead ? 1 : 0,
-        sessions: createdNewSession ? 1 : 0,
-        uniqueVisitors: 1,
-        authenticatedViews: isPageView && isAuth ? 1 : 0,
-        anonymousViews: isPageView && !isAuth ? 1 : 0,
-      },
-      update: {
-        pageViews: isPageView ? { increment: 1 } : undefined,
-        articleViews: isArticleView ? { increment: 1 } : undefined,
-        qualifiedReads: isQualifiedRead ? { increment: 1 } : undefined,
-        sessions: createdNewSession ? { increment: 1 } : undefined,
-        authenticatedViews: isPageView && isAuth ? { increment: 1 } : undefined,
-        anonymousViews: isPageView && !isAuth ? { increment: 1 } : undefined,
-      },
-    });
-
-    if (isArticleEvent && dto.articleId) {
-      await this.prisma.client.analyticsDailyArticle.upsert({
-        where: { date_articleId: { date: eventDate, articleId: dto.articleId } },
-        create: {
-          date: eventDate,
-          articleId: dto.articleId,
-          articleViews: isArticleView ? 1 : 0,
-          qualifiedReads: isQualifiedRead ? 1 : 0,
-        },
-        update: {
-          articleViews: isArticleView ? { increment: 1 } : undefined,
-          qualifiedReads: isQualifiedRead ? { increment: 1 } : undefined,
-        },
-      });
     }
 
     return {

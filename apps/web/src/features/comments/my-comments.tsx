@@ -8,6 +8,7 @@ import { Link } from '@/i18n/navigation';
 import { apiRequest } from '@/lib/api/client';
 import { isApiError } from '@/lib/api/errors';
 import { Button } from '@/components/ui/button';
+import { Dialog } from '@/components/ui/dialog';
 
 type MyCommentItem = {
   id: string;
@@ -26,6 +27,8 @@ export function MyCommentsView() {
   const [loading, setLoading] = useState(true);
   const [page, setPage] = useState(1);
   const [hasMore, setHasMore] = useState(false);
+  const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState(false);
 
   async function loadPage(targetPage: number) {
     setLoading(true);
@@ -62,12 +65,15 @@ export function MyCommentsView() {
   }, [t]);
 
   async function handleDelete(id: string) {
-    if (!window.confirm(t('deleteConfirm'))) return;
+    setDeleting(true);
     try {
       await apiRequest(`/comments/${id}`, { method: 'DELETE', csrf: true });
       setItems((prev) => prev.map((c) => (c.id === id ? { ...c, status: 'DELETED', body: null } : c)));
+      setPendingDeleteId(null);
     } catch (err) {
       toast.error(isApiError(err) ? err.message : t('errorGeneric'));
+    } finally {
+      setDeleting(false);
     }
   }
 
@@ -119,7 +125,7 @@ export function MyCommentsView() {
                     <button
                       type="button"
                       className="inline-flex items-center gap-1 text-xs text-muted hover:text-accent"
-                      onClick={() => void handleDelete(item.id)}
+                      onClick={() => setPendingDeleteId(item.id)}
                     >
                       <Trash2 className="size-3.5" aria-hidden />
                       {t('delete')}
@@ -140,6 +146,22 @@ export function MyCommentsView() {
           {t('loadMore')}
         </Button>
       ) : null}
+      <Dialog
+        open={pendingDeleteId !== null}
+        onOpenChange={(open) => {
+          if (!open && !deleting) setPendingDeleteId(null);
+        }}
+        title={t('deleteTitle')}
+        description={t('deleteConfirm')}
+        cancelLabel={t('cancel')}
+        confirmLabel={t('delete')}
+        danger
+        keepOpen
+        loading={deleting}
+        onConfirm={() => {
+          if (pendingDeleteId) void handleDelete(pendingDeleteId);
+        }}
+      />
     </div>
   );
 }

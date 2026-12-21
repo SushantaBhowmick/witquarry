@@ -13,6 +13,7 @@ import {
 import {
   apiRequest,
   clearClientAuthState,
+  dropClientAuthState,
   ensureCsrf,
   subscribeAuthEvents,
 } from '../api/client';
@@ -95,6 +96,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     void refresh();
     return subscribeAuthEvents((event) => {
       if (event.type === 'session-cleared') {
+        dropClientAuthState();
         setState({
           status: 'anonymous',
           user: null,

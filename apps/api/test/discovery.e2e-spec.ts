@@ -218,6 +218,19 @@ describe('Personalized discovery & reading history', () => {
       expect(staleWrite.body.data.recorded).toBe(false);
       expect(staleWrite.body.data.reason).toBe('STALE_AFTER_CLEAR');
 
+      const missingSession = await flow.mutate(
+        readerA,
+        'put',
+        `/api/v1/me/articles/${articleId}/reading-progress`,
+        {
+          publishedRevisionId,
+          progressPercent: 50,
+        },
+      );
+      expect(missingSession.status).toBe(200);
+      expect(missingSession.body.data.recorded).toBe(false);
+      expect(missingSession.body.data.reason).toBe('STALE_AFTER_CLEAR');
+
       // New session after clear records again, and unpublishing makes history show unavailable: true.
       const freshSession = new Date(Date.now() + 1000).toISOString();
       expect(

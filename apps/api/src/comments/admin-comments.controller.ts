@@ -79,8 +79,8 @@ export class AdminCommentsController {
   @Get('articles')
   @RequirePermissions('article.comments.manage')
   @ApiOperation({ summary: 'List published articles with their discussion status for comment controls' })
-  listManagedArticles(@Query('q') q?: string) {
-    return this.comments.listManagedArticles(q);
+  listManagedArticles(@Query() query: AdminModerationQueryDto) {
+    return this.comments.listManagedArticles(query.q);
   }
 
   @Patch('articles/:id/comments')

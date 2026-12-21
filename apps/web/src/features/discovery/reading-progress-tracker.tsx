@@ -81,8 +81,6 @@ export function ReadingProgressTracker({ articleId, publishedRevisionId, targetI
       }
     }
 
-    void init();
-
     const flush = (force = false) => {
       if (!enabledRef.current) return;
       if (document.visibilityState === 'hidden' && !force) return;
@@ -126,6 +124,10 @@ export function ReadingProgressTracker({ articleId, publishedRevisionId, targetI
       });
     };
 
+    void init().then(() => {
+      if (!cancelled) flush(true);
+    });
+
     const onScroll = () => flush(false);
     const onVisibilityChange = () => {
       if (document.visibilityState === 'hidden') {
@@ -140,6 +142,7 @@ export function ReadingProgressTracker({ articleId, publishedRevisionId, targetI
 
     return () => {
       cancelled = true;
+      flush(true);
       window.removeEventListener('scroll', onScroll);
       document.removeEventListener('visibilitychange', onVisibilityChange);
       window.removeEventListener('pagehide', onPageHide);

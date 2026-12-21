@@ -40,12 +40,16 @@ export class GoogleService {
     private readonly audit: AuditService,
   ) {}
 
-  async start(): Promise<string> {
+  cookieSecure(): boolean {
+    return this.config.nodeEnv === 'production';
+  }
+
+  async start(): Promise<{ url: string; state: string }> {
     const google = this.requireEnabled();
     return this.begin(google, null);
   }
 
-  async beginLink(auth: AuthState): Promise<{ url: string }> {
+  async beginLink(auth: AuthState): Promise<{ url: string; state: string }> {
     if (!hasRecentReauth(auth.reauthenticatedAt)) {
       throw authError(
         403,
@@ -55,12 +59,13 @@ export class GoogleService {
     }
 
     const google = this.requireEnabled();
-    return { url: await this.begin(google, auth.userId) };
+    return this.begin(google, auth.userId);
   }
 
   async callback(input: {
     code: string | undefined;
     state: string | undefined;
+    boundState: string | undefined;
     response: Response;
     userAgent: string | undefined;
     requestId?: string | null;
@@ -121,7 +126,10 @@ export class GoogleService {
     return { status: 'unlinked' };
   }
 
-  private async begin(google: GoogleConfig, userId: string | null): Promise<string> {
+  private async begin(
+    google: GoogleConfig,
+    userId: string | null,
+  ): Promise<{ url: string; state: string }> {
     const state = randomToken(32);
     const verifier = randomToken(32);
     const nonce = randomToken(32);
@@ -145,18 +153,19 @@ export class GoogleService {
     url.searchParams.set('nonce', nonce);
     url.searchParams.set('code_challenge', pkceChallenge(verifier));
     url.searchParams.set('code_challenge_method', 'S256');
-    return url.toString();
+    return { url: url.toString(), state };
   }
 
   private async complete(input: {
     code: string | undefined;
     state: string | undefined;
+    boundState: string | undefined;
     response: Response;
     userAgent: string | undefined;
     requestId?: string | null;
   }): Promise<string> {
     const google = this.requireEnabled();
-    if (!input.code || !input.state) {
+    if (!input.code || !input.state || !input.boundState || input.boundState !== input.state) {
       throw authError(401, 'OAUTH_FAILED', 'Google sign-in could not be completed');
     }
 

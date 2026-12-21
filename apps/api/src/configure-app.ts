@@ -23,6 +23,8 @@ const NO_STORE_ROUTES = [
   '/api/v1/me',
   '/api/v1/authors',
   '/api/v1/articles',
+  '/api/v1/topics',
+  '/api/v1/analytics',
 ];
 /**
  * Anonymous reads hold no personal data, but nothing purges a cached copy when an article is
