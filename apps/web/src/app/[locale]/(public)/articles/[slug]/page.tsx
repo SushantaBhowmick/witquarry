@@ -10,6 +10,7 @@ import { pageMetadata, withSiteName } from '@/features/public/metadata';
 import { articleStructuredData } from '@/features/public/structured-data';
 import { Breadcrumbs, JsonLd, SectionHeading } from '@/features/public/page-parts';
 import { ReadingProgress } from '@/features/public/reading-tools';
+import { ReadingProgressTracker } from '@/features/discovery/reading-progress-tracker';
 import { ArticleActions } from '@/features/engagement/article-actions';
 import { FollowButton, FollowerCount } from '@/features/engagement/follow-button';
 import { ArticleDiscussion } from '@/features/comments/article-discussion';
@@ -68,6 +69,11 @@ export default async function ArticlePage({ params }: Props) {
   return (
     <>
       <ReadingProgress targetId={BODY_ID} />
+      <ReadingProgressTracker
+        articleId={article.id}
+        publishedRevisionId={article.publishedRevisionId}
+        targetId={BODY_ID}
+      />
       <JsonLd data={articleStructuredData(article)} />
 
       <article>

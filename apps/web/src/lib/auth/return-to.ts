@@ -40,7 +40,8 @@ export function sanitizeReturnTo(value: string | null | undefined, locale: strin
   ) {
     return fallback;
   }
-  return `${resolved.pathname}${resolved.search}`;
+  const safeHash = /^#[a-zA-Z0-9_-]+$/.test(resolved.hash) ? resolved.hash : '';
+  return `${resolved.pathname}${resolved.search}${safeHash}`;
 }
 
 /** Appends a still-unvalidated return path to an auth step; the next step re-sanitizes it. */

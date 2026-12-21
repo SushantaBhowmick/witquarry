@@ -42,6 +42,7 @@ const CATEGORY_REF = {
 } as const satisfies Prisma.CategorySelect;
 
 const REVISION_CARD = {
+  id: true,
   contentType: true,
   title: true,
   subtitle: true,
@@ -194,6 +195,7 @@ export class PublicContentService {
     ]);
     return {
       ...card,
+      publishedRevisionId: revision.id,
       content: revision.content as unknown as RichTextDoc,
       images: Object.fromEntries(
         revision.media.map(({ asset }) => [asset.id, { width: asset.width, height: asset.height }]),

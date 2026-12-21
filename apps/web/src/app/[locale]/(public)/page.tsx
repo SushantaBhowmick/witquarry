@@ -5,10 +5,11 @@ import { Link } from '@/i18n/navigation';
 import { getHome } from '@/lib/public/api';
 import type { PublicAuthorSummary } from '@/lib/public/types';
 import { absoluteUrl } from '@/lib/site/site';
-import { LeadStory, StoryRow, StoryTile, authorHref } from '@/features/public/article-cards';
+import { LeadStory, StoryTile, authorHref } from '@/features/public/article-cards';
 import { ORGANIZATION, SITE_NAME, pageMetadata } from '@/features/public/metadata';
 import { JsonLd, SectionHeading, TextLink } from '@/features/public/page-parts';
 import { HomeInvitations } from '@/features/public/home-invitations';
+import { HomeDiscovery } from '@/features/discovery/home-discovery';
 import { Avatar } from '@/components/ui/avatar';
 import { Container } from '@/components/ui/container';
 import { EmptyState } from '@/components/ui/empty-state';
@@ -67,22 +68,11 @@ export default async function HomePage({ params }: { params: Promise<{ locale: s
 
         {home.latest.length > 0 || home.categories.length > 0 ? (
           <div className="grid gap-12 border-t border-border pt-10 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)] lg:gap-16">
-            {home.latest.length > 0 ? (
-              <section aria-labelledby="latest-heading">
-                <SectionHeading
-                  id="latest-heading"
-                  title={t('latestHeading')}
-                  action={<TextLink href="/articles">{t('allArticles')}</TextLink>}
-                />
-                <div>
-                  {home.latest.map((article) => (
-                    <StoryRow key={article.id} article={article} />
-                  ))}
-                </div>
-              </section>
-            ) : (
-              <div />
-            )}
+            <HomeDiscovery
+              initialLatest={home.latest}
+              latestHeading={t('latestHeading')}
+              allArticlesLabel={t('allArticles')}
+            />
 
             <aside className="space-y-12">
               {home.categories.length > 0 ? (

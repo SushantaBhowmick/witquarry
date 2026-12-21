@@ -957,6 +957,49 @@ export class CommentsService {
     return { id: report.id, status };
   }
 
+  async listManagedArticles(q?: string) {
+    const trimmed = q?.trim();
+    const locales = await this.prisma.client.articleLocale.findMany({
+      where: {
+        ...LIVE_ARTICLE,
+        locale: ARTICLE_LOCALE,
+        ...(trimmed
+          ? {
+              OR: [
+                { slug: { contains: trimmed, mode: 'insensitive' } },
+                { publishedRevision: { title: { contains: trimmed, mode: 'insensitive' } } },
+              ],
+            }
+          : {}),
+      },
+      orderBy: [{ publishedAt: 'desc' }, { articleId: 'desc' }],
+      take: 50,
+      select: {
+        articleId: true,
+        slug: true,
+        publishedRevision: { select: { title: true } },
+        article: {
+          select: {
+            commentsEnabled: true,
+            _count: {
+              select: {
+                comments: { where: { status: 'VISIBLE', user: { status: 'ACTIVE' } } },
+              },
+            },
+          },
+        },
+      },
+    });
+
+    return locales.map((row) => ({
+      id: row.articleId,
+      slug: row.slug,
+      title: row.publishedRevision?.title ?? row.slug,
+      commentsEnabled: row.article.commentsEnabled,
+      visibleCommentCount: row.article._count.comments,
+    }));
+  }
+
   async setArticleCommentsEnabled(actorId: string, articleId: string, enabled: boolean, reason: string) {
     const trimmed = reason.trim();
     const article = await this.prisma.client.article.findUnique({

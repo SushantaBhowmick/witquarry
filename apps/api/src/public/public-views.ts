@@ -25,6 +25,7 @@ export type PublicArticleCard = {
 };
 
 export type PublicArticle = Omit<PublicArticleCard, 'author'> & {
+  publishedRevisionId: string;
   content: RichTextDoc;
   /** Intrinsic sizes of inline images by asset ID, so readers can reserve their space. */
   images: Record<string, { width: number; height: number }>;

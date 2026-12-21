@@ -7,6 +7,8 @@ import { TopicService, toTopicView, type TopicView } from '../topics/topic.servi
 export type ReaderPreferencesView = {
   onboardingStatus: 'PENDING' | 'COMPLETED' | 'SKIPPED';
   personalizationEnabled: boolean;
+  readingHistoryEnabled: boolean;
+  historyPersonalizationEnabled: boolean;
   interests: TopicView[];
   /** True when the reader has no active selections and defaults apply. */
   usingDefaults: boolean;
@@ -36,6 +38,8 @@ export class ReaderPreferenceService {
     return {
       onboardingStatus: preference?.onboardingStatus ?? 'PENDING',
       personalizationEnabled: preference?.personalizationEnabled ?? true,
+      readingHistoryEnabled: preference?.readingHistoryEnabled ?? false,
+      historyPersonalizationEnabled: preference?.historyPersonalizationEnabled ?? false,
       interests: selected,
       usingDefaults,
       effectiveTopics: usingDefaults ? await this.topics.defaults(contentLocale) : selected,
@@ -85,17 +89,43 @@ export class ReaderPreferenceService {
     return this.get(userId, locale);
   }
 
+  async updatePreferences(
+    userId: string,
+    locale: string,
+    patch: {
+      personalizationEnabled?: boolean;
+      readingHistoryEnabled?: boolean;
+      historyPersonalizationEnabled?: boolean;
+    },
+  ): Promise<ReaderPreferencesView> {
+    const data: {
+      personalizationEnabled?: boolean;
+      readingHistoryEnabled?: boolean;
+      historyPersonalizationEnabled?: boolean;
+    } = {};
+    if (patch.personalizationEnabled !== undefined) {
+      data.personalizationEnabled = patch.personalizationEnabled;
+    }
+    if (patch.readingHistoryEnabled !== undefined) {
+      data.readingHistoryEnabled = patch.readingHistoryEnabled;
+    }
+    if (patch.historyPersonalizationEnabled !== undefined) {
+      data.historyPersonalizationEnabled = patch.historyPersonalizationEnabled;
+    }
+    await this.prisma.client.readerPreference.upsert({
+      where: { userId },
+      update: data,
+      create: { userId, ...data },
+    });
+    return this.get(userId, locale);
+  }
+
   async setPersonalization(
     userId: string,
     locale: string,
     enabled: boolean,
   ): Promise<ReaderPreferencesView> {
-    await this.prisma.client.readerPreference.upsert({
-      where: { userId },
-      update: { personalizationEnabled: enabled },
-      create: { userId, personalizationEnabled: enabled },
-    });
-    return this.get(userId, locale);
+    return this.updatePreferences(userId, locale, { personalizationEnabled: enabled });
   }
 
   /** Replaces active selections; references to disabled topics are preserved. */

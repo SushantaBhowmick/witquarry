@@ -1,7 +1,7 @@
 'use client';
 
 import { Flag, Loader2, MessageSquare, Pencil, Trash2 } from 'lucide-react';
-import { useTranslations } from 'next-intl';
+import { useFormatter, useLocale, useTranslations } from 'next-intl';
 import { type FormEvent, useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import { Link } from '@/i18n/navigation';
@@ -9,6 +9,7 @@ import { apiRequest } from '@/lib/api/client';
 import { isApiError } from '@/lib/api/errors';
 import type { PageMeta } from '@/lib/api/types';
 import { useAuth } from '@/lib/auth/provider';
+import { withReturnTo } from '@/lib/auth/return-to';
 import type { PublicArticleComments, PublicCommentItem } from '@/lib/public/types';
 import { Avatar } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
@@ -35,6 +36,8 @@ type ArticleDiscussionProps = {
 
 export function ArticleDiscussion({ articleId, slug, initial, initialMeta }: ArticleDiscussionProps) {
   const t = useTranslations('comments');
+  const locale = useLocale();
+  const format = useFormatter();
   const auth = useAuth();
   const signedIn = auth.status === 'authenticated' || auth.status === 'mfa_enrollment_required';
 
@@ -101,6 +104,7 @@ export function ArticleDiscussion({ articleId, slug, initial, initialMeta }: Art
       const created = await apiRequest<PublicCommentItem>(`/articles/${articleId}/comments`, {
         method: 'POST',
         body: payload,
+        csrf: true,
       });
       setComments((prev) => [created, ...prev]);
       setVisibleCount((c) => c + 1);
@@ -182,6 +186,7 @@ export function ArticleDiscussion({ articleId, slug, initial, initialMeta }: Art
       const created = await apiRequest<PublicCommentItem>(`/articles/${articleId}/comments`, {
         method: 'POST',
         body: payload,
+        csrf: true,
       });
       setComments((prev) =>
         prev.map((c) => (c.id === rootId ? { ...c, replyCount: c.replyCount + 1 } : c)),
@@ -232,6 +237,7 @@ export function ArticleDiscussion({ articleId, slug, initial, initialMeta }: Art
       const updated = await apiRequest<PublicCommentItem>(`/comments/${comment.id}`, {
         method: 'PATCH',
         body: { body: trimmed },
+        csrf: true,
       });
       if (comment.parentId) {
         setRepliesByRoot((prev) => {
@@ -260,7 +266,7 @@ export function ArticleDiscussion({ articleId, slug, initial, initialMeta }: Art
   async function handleDelete(comment: PublicCommentItem) {
     if (!window.confirm(t('deleteConfirm'))) return;
     try {
-      await apiRequest(`/comments/${comment.id}`, { method: 'DELETE' });
+      await apiRequest(`/comments/${comment.id}`, { method: 'DELETE', csrf: true });
       setVisibleCount((c) => Math.max(0, c - 1));
       if (comment.parentId) {
         setRepliesByRoot((prev) => {
@@ -308,6 +314,7 @@ export function ArticleDiscussion({ articleId, slug, initial, initialMeta }: Art
           reason: reportReason,
           description: reportDescription.trim() || undefined,
         },
+        csrf: true,
       });
       toast.success(t('reportSuccess'));
       setViewerState((prev) =>
@@ -374,7 +381,7 @@ export function ArticleDiscussion({ articleId, slug, initial, initialMeta }: Art
                 ) : null}
               </div>
               <time dateTime={comment.createdAt} className="block text-xs text-muted">
-                {new Date(comment.createdAt).toLocaleDateString()}
+                {format.dateTime(new Date(comment.createdAt), { dateStyle: 'medium' })}
               </time>
             </div>
           </div>
@@ -577,7 +584,7 @@ export function ArticleDiscussion({ articleId, slug, initial, initialMeta }: Art
         <div className="mt-6 flex flex-col items-start justify-between gap-3 rounded-lg border border-border bg-surface p-4 sm:flex-row sm:items-center">
           <p className="text-sm text-muted">{t('signInPrompt')}</p>
           <Button asChild size="sm">
-            <Link href={{ pathname: '/login', query: { returnTo: `/articles/${slug}#discussion` } }}>
+            <Link href={withReturnTo('/login', `/${locale}/articles/${slug}#discussion`)}>
               {t('signInButton')}
             </Link>
           </Button>

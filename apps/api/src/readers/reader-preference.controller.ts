@@ -1,13 +1,22 @@
 import { Body, Controller, Delete, Get, HttpCode, Patch, Post, Put } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
-import { IsBoolean } from 'class-validator';
+import { IsBoolean, IsOptional } from 'class-validator';
 import { CurrentUser, type AuthState } from '../auth/auth-state.js';
 import { TopicSelectionDto } from '../topics/dto.js';
 import { ReaderPreferenceService } from './reader-preference.service.js';
 
 class PersonalizationDto {
+  @IsOptional()
   @IsBoolean()
-  personalizationEnabled!: boolean;
+  personalizationEnabled?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  readingHistoryEnabled?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  historyPersonalizationEnabled?: boolean;
 }
 
 @ApiTags('Reader preferences')
@@ -41,12 +50,8 @@ export class ReaderPreferenceController {
   }
 
   @Patch()
-  @ApiOperation({ summary: 'Turn personalization on or off' })
+  @ApiOperation({ summary: 'Update personalization and reading-history privacy preferences' })
   update(@CurrentUser() user: AuthState, @Body() body: PersonalizationDto) {
-    return this.preferences.setPersonalization(
-      user.userId,
-      user.locale,
-      body.personalizationEnabled,
-    );
+    return this.preferences.updatePreferences(user.userId, user.locale, body);
   }
 }

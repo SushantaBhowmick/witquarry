@@ -1,7 +1,7 @@
 'use client';
 
 import { Loader2, Trash2 } from 'lucide-react';
-import { useTranslations } from 'next-intl';
+import { useFormatter, useTranslations } from 'next-intl';
 import { useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import { Link } from '@/i18n/navigation';
@@ -21,6 +21,7 @@ type MyCommentItem = {
 
 export function MyCommentsView() {
   const t = useTranslations('comments');
+  const format = useFormatter();
   const [items, setItems] = useState<MyCommentItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [page, setPage] = useState(1);
@@ -63,7 +64,7 @@ export function MyCommentsView() {
   async function handleDelete(id: string) {
     if (!window.confirm(t('deleteConfirm'))) return;
     try {
-      await apiRequest(`/comments/${id}`, { method: 'DELETE' });
+      await apiRequest(`/comments/${id}`, { method: 'DELETE', csrf: true });
       setItems((prev) => prev.map((c) => (c.id === id ? { ...c, status: 'DELETED', body: null } : c)));
     } catch (err) {
       toast.error(isApiError(err) ? err.message : t('errorGeneric'));
@@ -101,7 +102,7 @@ export function MyCommentsView() {
                     <span>{t('articleUnavailable')}</span>
                   )}
                   <span className="mx-1.5">·</span>
-                  <time dateTime={item.createdAt}>{new Date(item.createdAt).toLocaleDateString()}</time>
+                  <time dateTime={item.createdAt}>{format.dateTime(new Date(item.createdAt), { dateStyle: 'medium' })}</time>
                   {item.editedAt ? <span> · {t('edited')}</span> : null}
                 </div>
                 <div className="flex items-center gap-2">

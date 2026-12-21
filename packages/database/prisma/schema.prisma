@@ -147,6 +147,7 @@ model User {
   comments               Comment[]
   commentReports         CommentReport[]          @relation("CommentReporter")
   resolvedCommentReports CommentReport[]          @relation("CommentReportResolver")
+  readingProgress        ArticleReadingProgress[]
 
   @@index([avatarAssetId])
   @@map("users")
@@ -417,12 +418,15 @@ model ReadingInterest {
 
 /// Absent row means reader onboarding has not been completed or skipped yet.
 model ReaderPreference {
-  userId                 String                  @id @db.Uuid
-  onboardingStatus       ReaderOnboardingStatus?
-  onboardingAt           DateTime?               @db.Timestamptz(3)
-  personalizationEnabled Boolean                 @default(true)
-  createdAt              DateTime                @default(now()) @db.Timestamptz(3)
-  updatedAt              DateTime                @updatedAt @db.Timestamptz(3)
+  userId                        String                  @id @db.Uuid
+  onboardingStatus              ReaderOnboardingStatus?
+  onboardingAt                  DateTime?               @db.Timestamptz(3)
+  personalizationEnabled        Boolean                 @default(true)
+  readingHistoryEnabled         Boolean                 @default(false)
+  historyPersonalizationEnabled Boolean                 @default(false)
+  historyClearedAt              DateTime?               @db.Timestamptz(3)
+  createdAt                     DateTime                @default(now()) @db.Timestamptz(3)
+  updatedAt                     DateTime                @updatedAt @db.Timestamptz(3)
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
@@ -576,9 +580,10 @@ model Article {
 
   author    AuthorProfile     @relation(fields: [authorId], references: [id], onDelete: Restrict)
   locales   ArticleLocale[]
-  reactions ArticleReaction[]
-  bookmarks ArticleBookmark[]
-  comments  Comment[]
+  reactions       ArticleReaction[]
+  bookmarks       ArticleBookmark[]
+  comments        Comment[]
+  readingProgress ArticleReadingProgress[]
 
   @@unique([authorId, creationKey])
   @@index([authorId, archivedAt, updatedAt])
@@ -961,4 +966,28 @@ model CommentReport {
   @@index([commentId, status])
   @@index([reporterUserId, commentId, status])
   @@map("comment_reports")
+}
+
+/// Private per-user reading progress and history for an article.
+/// Stored only when the reader explicitly enables reading history.
+model ArticleReadingProgress {
+  id                  String    @id @default(uuid()) @db.Uuid
+  userId              String    @db.Uuid
+  articleId           String    @db.Uuid
+  publishedRevisionId String    @db.Uuid
+  progressPercent     Int       @default(0)
+  firstReadAt         DateTime  @default(now()) @db.Timestamptz(3)
+  lastReadAt          DateTime  @default(now()) @db.Timestamptz(3)
+  completedAt         DateTime? @db.Timestamptz(3)
+  createdAt           DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt           DateTime  @updatedAt @db.Timestamptz(3)
+
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  article Article @relation(fields: [articleId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, articleId])
+  @@index([userId, lastReadAt(sort: Desc), id(sort: Desc)])
+  @@index([userId, completedAt, lastReadAt(sort: Desc)])
+  @@index([articleId])
+  @@map("article_reading_progress")
 }

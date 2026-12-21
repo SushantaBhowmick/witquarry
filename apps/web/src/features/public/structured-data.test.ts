@@ -8,6 +8,7 @@ const PRIVATE = /@example\.com|1990-02-28|storage|objectKey|notes|lockVersion|re
 /** Extra keys stand in for anything a future API change might add by mistake. */
 const article = {
   id: '6f1c6a2e-0d55-4f0c-9b7e-2d0f6f2f0a11',
+  publishedRevisionId: 'rev-1',
   slug: 'how-tides-work',
   contentType: 'ARTICLE',
   title: 'How tides work',

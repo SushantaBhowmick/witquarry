@@ -4,6 +4,8 @@ import { notFound } from 'next/navigation';
 import { DocumentShell } from '@/components/layouts/document-shell';
 import { routing } from '@/i18n/routing';
 
+export const instant = false;
+
 export function generateStaticParams() {
   return routing.locales.map((locale) => ({ locale }));
 }

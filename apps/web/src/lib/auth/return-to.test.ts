@@ -5,6 +5,8 @@ describe('sanitizeReturnTo', () => {
   it.each([
     ['/en/admin/editorial', '/en/admin/editorial'],
     ['/en/admin/editorial?status=APPROVED&page=2', '/en/admin/editorial?status=APPROVED&page=2'],
+    ['/en/articles/how-llms-work#discussion', '/en/articles/how-llms-work#discussion'],
+    ['/en/articles/how-llms-work?page=2#discussion', '/en/articles/how-llms-work?page=2#discussion'],
     ['/en/creator/articles/1d0c', '/en/creator/articles/1d0c'],
     ['/en', '/en'],
   ])('keeps internal path %s', (input, expected) => {
@@ -40,6 +42,11 @@ describe('sanitizeReturnTo', () => {
 
   it('normalizes dot segments without leaving the app', () => {
     expect(sanitizeReturnTo('/en/creator/../admin/editorial', 'en')).toBe('/en/admin/editorial');
+  });
+
+  it('rejects unlocalized article paths and strips unsafe hashes', () => {
+    expect(sanitizeReturnTo('/articles/how-llms-work#discussion', 'en')).toBe('/en/me');
+    expect(sanitizeReturnTo('/en/articles/how-llms-work#bad/hash', 'en')).toBe('/en/articles/how-llms-work');
   });
 
   it('carries the destination through auth steps', () => {

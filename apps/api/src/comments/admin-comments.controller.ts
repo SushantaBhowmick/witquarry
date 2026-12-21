@@ -76,6 +76,13 @@ export class AdminCommentsController {
     return this.comments.resolveReport(user.userId, id, 'DISMISSED', body.note);
   }
 
+  @Get('articles')
+  @RequirePermissions('article.comments.manage')
+  @ApiOperation({ summary: 'List published articles with their discussion status for comment controls' })
+  listManagedArticles(@Query('q') q?: string) {
+    return this.comments.listManagedArticles(q);
+  }
+
   @Patch('articles/:id/comments')
   @RequirePermissions('article.comments.manage')
   @ApiOperation({ summary: 'Enable or disable new comments on an article' })

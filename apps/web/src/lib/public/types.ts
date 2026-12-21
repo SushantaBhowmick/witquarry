@@ -21,6 +21,7 @@ export type PublicArticleCard = {
 };
 
 export type PublicArticle = Omit<PublicArticleCard, 'author'> & {
+  publishedRevisionId: string;
   content: RichTextNode;
   images: Record<string, { width: number; height: number }>;
   topics: PublicTerm[];

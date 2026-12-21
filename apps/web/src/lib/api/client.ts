@@ -159,7 +159,8 @@ export async function apiRequest<T>(
     options.retry !== false &&
     path !== '/auth/refresh' &&
     path !== '/auth/login' &&
-    method === 'GET'
+    path !== '/auth/register' &&
+    path !== '/auth/logout'
   ) {
     const refreshed = await refreshSession();
     if (refreshed) {
