@@ -1,6 +1,6 @@
 'use client';
 
-import { FolderTree, Inbox, Shapes, ShieldAlert, ShieldCheck, Tags, UsersRound } from 'lucide-react';
+import { BarChart3, FolderTree, Inbox, Shapes, ShieldAlert, ShieldCheck, Tags, UsersRound } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { useTranslations } from 'next-intl';
 import { AppShell, type ShellLink } from '@/components/layouts/app-shell';
@@ -30,6 +30,9 @@ export default function StaffLayout({ children }: { children: ReactNode }) {
   }
   if (hasPermission(user, 'tag.manage')) {
     links.push({ href: '/admin/tags', label: t('tags'), icon: Tags });
+  }
+  if (hasPermission(user, 'analytics.read.aggregate')) {
+    links.push({ href: '/admin/analytics', label: t('analytics'), icon: BarChart3 });
   }
 
   return (

@@ -425,6 +425,7 @@ model ReaderPreference {
   readingHistoryEnabled         Boolean                 @default(false)
   historyPersonalizationEnabled Boolean                 @default(false)
   historyClearedAt              DateTime?               @db.Timestamptz(3)
+  analyticsEnabled              Boolean                 @default(false)
   createdAt                     DateTime                @default(now()) @db.Timestamptz(3)
   updatedAt                     DateTime                @updatedAt @db.Timestamptz(3)
 
@@ -584,6 +585,8 @@ model Article {
   bookmarks       ArticleBookmark[]
   comments        Comment[]
   readingProgress ArticleReadingProgress[]
+  analyticsEvents AnalyticsEvent[]
+  dailyAnalytics  AnalyticsDailyArticle[]
 
   @@unique([authorId, creationKey])
   @@index([authorId, archivedAt, updatedAt])
@@ -990,4 +993,102 @@ model ArticleReadingProgress {
   @@index([userId, completedAt, lastReadAt(sort: Desc)])
   @@index([articleId])
   @@map("article_reading_progress")
+}
+
+enum AnalyticsEventType {
+  PAGE_VIEW
+  ARTICLE_VIEW
+  QUALIFIED_READ
+}
+
+enum TrafficSource {
+  DIRECT
+  ORGANIC_SEARCH
+  SOCIAL
+  REFERRAL
+  CAMPAIGN
+  UNKNOWN
+}
+
+/// First-party pseudonymous analytics session. Never stores userId, raw IP, or full user agent.
+model AnalyticsSession {
+  id              String        @id @default(uuid()) @db.Uuid
+  visitorId       String        @db.VarChar(64)
+  sessionKey      String        @unique @db.VarChar(64)
+  isAuthenticated Boolean       @default(false)
+  trafficSource   TrafficSource @default(UNKNOWN)
+  referrerDomain  String?       @db.VarChar(120)
+  utmSource       String?       @db.VarChar(64)
+  utmMedium       String?       @db.VarChar(64)
+  utmCampaign     String?       @db.VarChar(64)
+  countryCode     String        @default("UNKNOWN") @db.VarChar(8)
+  startedAt       DateTime      @default(now()) @db.Timestamptz(3)
+  lastActivityAt  DateTime      @default(now()) @db.Timestamptz(3)
+
+  events AnalyticsEvent[]
+
+  @@index([visitorId, startedAt])
+  @@index([startedAt])
+  @@index([lastActivityAt])
+  @@map("analytics_sessions")
+}
+
+/// Minimal first-party analytics event. Subject to raw retention (default 90 days).
+model AnalyticsEvent {
+  id                  String             @id @default(uuid()) @db.Uuid
+  eventId             String             @unique @db.VarChar(64)
+  sessionId           String             @db.Uuid
+  visitorId           String             @db.VarChar(64)
+  eventType           AnalyticsEventType
+  pageType            String             @db.VarChar(32)
+  routePath           String             @db.VarChar(200)
+  articleId           String?            @db.Uuid
+  publishedRevisionId String?            @db.Uuid
+  isAuthenticated     Boolean            @default(false)
+  trafficSource       TrafficSource      @default(UNKNOWN)
+  countryCode         String             @default("UNKNOWN") @db.VarChar(8)
+  activeSeconds       Int?
+  progressPercent     Int?
+  eventDate           DateTime           @db.Date
+  dedupeKey           String?            @unique @db.VarChar(160)
+  createdAt           DateTime           @default(now()) @db.Timestamptz(3)
+
+  session AnalyticsSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  article Article?         @relation(fields: [articleId], references: [id], onDelete: Cascade)
+
+  @@index([eventDate, eventType])
+  @@index([articleId, eventDate, eventType])
+  @@index([sessionId, createdAt])
+  @@index([visitorId, eventDate])
+  @@map("analytics_events")
+}
+
+/// Long-term daily platform totals (UTC date). Daily uniqueVisitors are never summed across days.
+model AnalyticsDailyPlatform {
+  date               DateTime @id @db.Date
+  pageViews          Int      @default(0)
+  articleViews       Int      @default(0)
+  qualifiedReads     Int      @default(0)
+  sessions           Int      @default(0)
+  uniqueVisitors     Int      @default(0)
+  authenticatedViews Int      @default(0)
+  anonymousViews     Int      @default(0)
+  updatedAt          DateTime @updatedAt @db.Timestamptz(3)
+
+  @@map("analytics_daily_platform")
+}
+
+/// Long-term daily per-article totals (UTC date).
+model AnalyticsDailyArticle {
+  date           DateTime @db.Date
+  articleId      String   @db.Uuid
+  articleViews   Int      @default(0)
+  qualifiedReads Int      @default(0)
+  updatedAt      DateTime @updatedAt @db.Timestamptz(3)
+
+  article Article @relation(fields: [articleId], references: [id], onDelete: Cascade)
+
+  @@id([date, articleId])
+  @@index([articleId, date])
+  @@map("analytics_daily_article")
 }

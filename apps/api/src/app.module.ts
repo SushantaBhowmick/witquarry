@@ -8,6 +8,7 @@ import { createValidationPipe } from './common/validation.js';
 import { DatabaseModule } from './database/database.module.js';
 import { HealthModule } from './health/health.module.js';
 import { ArticlesModule } from './articles/articles.module.js';
+import { AnalyticsModule } from './analytics/analytics.module.js';
 import { AuthModule } from './auth/auth.module.js';
 import { CommentsModule } from './comments/comments.module.js';
 import { DiscoveryModule } from './discovery/discovery.module.js';
@@ -33,6 +34,7 @@ import { TaxonomyModule } from './taxonomy/taxonomy.module.js';
     EngagementModule,
     CommentsModule,
     DiscoveryModule,
+    AnalyticsModule,
   ],
   providers: [
     {

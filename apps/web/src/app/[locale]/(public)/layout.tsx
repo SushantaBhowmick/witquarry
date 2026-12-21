@@ -1,6 +1,7 @@
 import { Suspense, type ReactNode } from 'react';
 import { PublicFooter } from '@/components/layouts/public-footer';
 import { PublicHeader } from '@/components/layouts/public-header';
+import { PublicAnalyticsTracker } from '@/features/analytics/analytics-tracker';
 import { getCategories } from '@/lib/public/api';
 
 const HEADER_CATEGORIES = 7;
@@ -28,6 +29,7 @@ export default function PublicLayout({ children }: { children: ReactNode }) {
         {children}
       </main>
       <PublicFooter />
+      <PublicAnalyticsTracker />
     </>
   );
 }
