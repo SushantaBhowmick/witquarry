@@ -103,7 +103,7 @@ export default async function HomePage({ params }: { params: Promise<{ locale: s
               ) : null}
 
               {home.topics.length > 0 ? (
-                <section aria-labelledby="topics-heading">
+                <section id="topics" className="scroll-mt-24" aria-labelledby="topics-heading">
                   <h2 id="topics-heading" className="text-xs font-semibold tracking-[0.08em] text-subtle uppercase">
                     {t('topicsHeading')}
                   </h2>

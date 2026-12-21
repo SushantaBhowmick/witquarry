@@ -1,20 +1,30 @@
 import type { MetadataRoute } from 'next';
 import { getSitemap } from '@/lib/public/api';
+import { SITEMAP_STATIC_PATHS } from '@/lib/site/indexing';
 import { absoluteUrl } from '@/lib/site/site';
 
 /**
- * Built on every request from live content only: the homepage and listings, published
- * articles, authors with published writing, and active categories and topics that have some.
- * Drafts, unpublished work, empty or inactive pages and anything private never appear.
+ * Built on every request from live content only: the homepage, listings, approved public
+ * information pages, published articles, authors with published writing, and active
+ * categories and topics that have some. Legal drafts, unpublished work, empty pages and
+ * anything private never appear.
  */
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const data = await getSitemap();
   const url = (path: string) => absoluteUrl(`/en${path}`);
+  const staticPriority = (path: string) => {
+    if (path === '') return 1;
+    if (path === '/articles') return 0.8;
+    if (path === '/about' || path === '/write-for-us') return 0.6;
+    return 0.5;
+  };
+
   return [
-    { url: url(''), changeFrequency: 'daily', priority: 1 },
-    { url: url('/articles'), changeFrequency: 'daily', priority: 0.8 },
-    { url: url('/categories'), changeFrequency: 'weekly', priority: 0.5 },
-    { url: url('/authors'), changeFrequency: 'weekly', priority: 0.5 },
+    ...SITEMAP_STATIC_PATHS.map((path) => ({
+      url: url(path),
+      changeFrequency: path === '' || path === '/articles' ? ('daily' as const) : ('weekly' as const),
+      priority: staticPriority(path),
+    })),
     ...data.articles.map((item) => ({
       url: url(`/articles/${item.slug}`),
       lastModified: item.updatedAt,

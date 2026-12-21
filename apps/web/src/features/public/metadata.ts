@@ -1,7 +1,8 @@
 import type { Metadata } from 'next';
+import { SITE_NAME } from '@/lib/site/brand';
 import { SITE_ORIGIN, absoluteUrl } from '@/lib/site/site';
 
-export const SITE_NAME = 'Witquarry';
+export { SITE_NAME };
 
 type PageSeo = {
   title: string;

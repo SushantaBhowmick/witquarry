@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import type { NextConfig } from "next";
 import createNextIntlPlugin from "next-intl/plugin";
 import { resolveSiteConfig } from "./src/lib/site/config";
+import { legalDraftHeaderSources } from "./src/lib/site/indexing";
 
 const DEFAULT_API_ORIGIN = "http://127.0.0.1:4000";
 const withNextIntl = createNextIntlPlugin("./src/i18n/request.ts");
@@ -88,6 +89,11 @@ const nextConfig: NextConfig = {
       { source: "/:locale/me/:path*", headers: privateHeaders },
       { source: "/:locale/creator/:path*", headers: privateHeaders },
       { source: "/:locale/admin/:path*", headers: privateHeaders },
+      // Unapproved legal drafts stay noindex even if public indexing is later enabled.
+      ...legalDraftHeaderSources().map((source) => ({
+        source,
+        headers: [{ key: "X-Robots-Tag", value: "noindex, nofollow" }],
+      })),
     ];
     // Development, preview and staging builds are never indexed.
     return site.indexing

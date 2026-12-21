@@ -134,7 +134,13 @@ export function AccountPrivacySettings() {
   );
 }
 
-export function FooterPrivacyPreferences() {
+export function PrivacyPreferencesAction({
+  className,
+  label,
+}: {
+  className?: string;
+  label?: string;
+}) {
   const t = useTranslations('privacy');
   const common = useTranslations('common');
   const session = useAuth();
@@ -142,12 +148,8 @@ export function FooterPrivacyPreferences() {
 
   return (
     <>
-      <button
-        type="button"
-        className="text-muted no-underline hover:text-foreground"
-        onClick={() => setOpen(true)}
-      >
-        {t('footerLink')}
+      <button type="button" className={className ?? 'text-muted no-underline hover:text-foreground'} onClick={() => setOpen(true)}>
+        {label ?? t('footerLink')}
       </button>
       <Dialog
         open={open}
@@ -163,4 +165,8 @@ export function FooterPrivacyPreferences() {
       </Dialog>
     </>
   );
+}
+
+export function FooterPrivacyPreferences() {
+  return <PrivacyPreferencesAction />;
 }
