@@ -23,6 +23,8 @@
     "bookmarks": "Reading list",
     "following": "Following",
     "activity": "Engagement",
+    "comments": "Comments",
+    "moderation": "Moderation",
     "userMenu": "Open account menu",
     "creator": "Creator workspace",
     "dashboard": "Dashboard",
@@ -789,6 +791,8 @@
     "tagsCard": "Tags",
     "tagsCardBody": "Maintain the descriptive tags writers will attach to articles.",
     "editorialCard": "Editorial review",
+    "moderationCard": "Comment moderation",
+    "moderationCardBody": "Review reader reports, hide or restore comments, and manage discussion availability.",
     "editorialCardBody": "Review submitted articles, request changes, approve, and publish or unpublish."
   },
   "adminAuthors": {

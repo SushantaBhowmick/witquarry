@@ -1,6 +1,6 @@
 'use client';
 
-import { ChevronRight, FolderTree, Inbox, Shapes, ShieldCheck, Tags, UsersRound, type LucideIcon } from 'lucide-react';
+import { ChevronRight, FolderTree, Inbox, Shapes, ShieldAlert, ShieldCheck, Tags, UsersRound, type LucideIcon } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { Link } from '@/i18n/navigation';
 import { useAuth } from '@/lib/auth/provider';
@@ -14,6 +14,9 @@ export function StaffOverview() {
   const modules: Array<{ href: string; icon: LucideIcon; title: string; body: string }> = [];
   if (hasPermission(user, 'editorial.queue.read')) {
     modules.push({ href: '/admin/editorial', icon: Inbox, title: t('editorialCard'), body: t('editorialCardBody') });
+  }
+  if (hasPermission(user, 'comment.moderation.queue.read')) {
+    modules.push({ href: '/admin/moderation', icon: ShieldAlert, title: t('moderationCard'), body: t('moderationCardBody') });
   }
   if (hasPermission(user, 'author.read')) {
     modules.push({ href: '/admin/authors', icon: UsersRound, title: t('authorsCard'), body: t('authorsCardBody') });
