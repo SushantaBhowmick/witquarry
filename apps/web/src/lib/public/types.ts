@@ -70,4 +70,28 @@ export type PublicSearch = {
   authors: PublicAuthorSummary[];
 };
 
+export type PublicCommentAuthor = {
+  displayName: string;
+  username: string | null;
+  avatarUrl: string | null;
+  isArticleAuthor: boolean;
+};
+
+export type PublicCommentItem = {
+  id: string;
+  parentId: string | null;
+  status: 'VISIBLE' | 'HIDDEN' | 'DELETED';
+  body: string | null;
+  createdAt: string;
+  editedAt: string | null;
+  replyCount: number;
+  author: PublicCommentAuthor | null;
+};
+
+export type PublicArticleComments = {
+  commentsEnabled: boolean;
+  visibleCount: number;
+  items: PublicCommentItem[];
+};
+
 export type Paged<T> = { items: T; meta: PageMeta };

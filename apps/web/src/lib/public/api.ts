@@ -5,6 +5,7 @@ import type {
   Paged,
   PublicArticle,
   PublicArticleCard,
+  PublicArticleComments,
   PublicAuthor,
   PublicAuthorSummary,
   PublicCategory,
@@ -69,6 +70,11 @@ export const getArticle = cache(async (slug: string) => (await read<PublicArticl
 
 export const getRelated = cache(
   async (slug: string) => (await read<PublicArticleCard[]>(`/articles/${segment(slug)}/related`)).data,
+);
+
+export const getArticleComments = cache(
+  async (slug: string, page = 1) =>
+    paged(await read<PublicArticleComments>(`/articles/${segment(slug)}/comments${query({ page })}`)),
 );
 
 export const getAuthors = cache(async (page = 1) => paged(await read<PublicAuthorSummary[]>(`/authors${query({ page })}`)));

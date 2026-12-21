@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import { getTranslations, setRequestLocale } from 'next-intl/server';
 import { Link } from '@/i18n/navigation';
-import { getArticle, getRelated } from '@/lib/public/api';
+import { getArticle, getArticleComments, getRelated } from '@/lib/public/api';
 import { absoluteUrl } from '@/lib/site/site';
 import { ArticleRenderer, articleOutline, publicImageUrl, safeHref } from '@/features/articles/article-renderer';
 import { ArticleOutlineAside, ArticleOutlineMobile } from '@/features/public/article-outline';
@@ -12,6 +12,7 @@ import { Breadcrumbs, JsonLd, SectionHeading } from '@/features/public/page-part
 import { ReadingProgress } from '@/features/public/reading-tools';
 import { ArticleActions } from '@/features/engagement/article-actions';
 import { FollowButton, FollowerCount } from '@/features/engagement/follow-button';
+import { ArticleDiscussion } from '@/features/comments/article-discussion';
 import { ForGuests } from '@/features/public/viewer';
 import { Avatar } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
@@ -47,11 +48,15 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 export default async function ArticlePage({ params }: Props) {
   const { locale, slug } = await params;
   setRequestLocale(locale);
-  const [t, tEngagement, article, related] = await Promise.all([
+  const [t, tEngagement, article, related, initialComments] = await Promise.all([
     getTranslations('public'),
     getTranslations('engagement'),
     getArticle(slug),
     getRelated(slug),
+    getArticleComments(slug).catch(() => ({
+      items: { commentsEnabled: true, visibleCount: 0, items: [] },
+      meta: { page: 1, pageSize: 20, total: 0 },
+    })),
   ]);
   const outline = articleOutline(article.content);
   const showOutline = outline.filter((entry) => entry.level <= 3).length >= OUTLINE_MIN;
@@ -243,6 +248,13 @@ export default async function ArticlePage({ params }: Props) {
       </article>
 
       <Container className="pb-4">
+        <ArticleDiscussion
+          articleId={article.id}
+          slug={article.slug}
+          initial={initialComments.items}
+          initialMeta={initialComments.meta}
+        />
+
         {related.length > 0 ? (
           <section aria-labelledby="related-heading" className="mx-auto mt-16 max-w-5xl">
             <SectionHeading id="related-heading" title={t('related')} />
