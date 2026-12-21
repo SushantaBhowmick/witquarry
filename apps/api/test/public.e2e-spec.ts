@@ -417,6 +417,66 @@ describe('Public content platform', () => {
   );
 
   it(
+    'supports acronyms, typo tolerance and relevance ranking in search',
+    async () => {
+      const fixture = await taxonomy();
+      const writer = await author('search-m1411@example.com', 'search-m1411-writer');
+      const desk = await staff('search-m1411-desk@example.com');
+
+      await publishNew(writer, desk, fixture, 'llm-predictions', {
+        title: 'How Large Language Models Turn Text Into Predictions',
+        subtitle: 'A practical guide to modern artificial intelligence systems.',
+      });
+      await publishNew(writer, desk, fixture, 'llm-abbrev-only', {
+        title: 'Evaluating LLM Latency in Production',
+        subtitle: 'Benchmarks for JavaScript and PostgreSQL services.',
+      });
+      await publishNew(writer, desk, fixture, 'tech-overview', {
+        title: 'Modern Technology Stack Choices',
+        subtitle: 'Comparing TypeScript tooling and database reliability.',
+      });
+      // Unpublished draft with matching acronym must remain excluded.
+      await readyArticle(writer, fixture, 'draft-llm-secret', {
+        title: 'Draft LLM Secret Architecture',
+      });
+
+      const searchSlugs = async (q: string) => {
+        const body = (await guest().get(`${PUBLIC}/search?q=${encodeURIComponent(q)}`).expect(200)).body;
+        return body.data.articles.map((item: { slug: string }) => item.slug as string);
+      };
+
+      // Acronym -> full phrase (uppercase and lowercase), excluding drafts.
+      expect(await searchSlugs('LLM')).toEqual(expect.arrayContaining(['llm-abbrev-only', 'llm-predictions']));
+      expect(await searchSlugs('LLM')).not.toContain('draft-llm-secret');
+      expect(await searchSlugs('llm')).toEqual(expect.arrayContaining(['llm-abbrev-only', 'llm-predictions']));
+
+      // Full phrase -> acronym (bidirectional).
+      expect(await searchSlugs('large language models')).toEqual(
+        expect.arrayContaining(['llm-predictions', 'llm-abbrev-only']),
+      );
+
+      // Multi-word query containing an abbreviation.
+      expect(await searchSlugs('LLM predictions')).toContain('llm-predictions');
+
+      // Exact title/phrase match ranks above alias/fuzzy matches.
+      const exactFirst = await searchSlugs('Large Language Models');
+      expect(exactFirst[0]).toBe('llm-predictions');
+
+      // Common spelling mistakes (single-word and multi-word).
+      expect(await searchSlugs('artifical intelligence')).toContain('llm-predictions');
+      expect(await searchSlugs('langauge models')).toContain('llm-predictions');
+      expect(await searchSlugs('javascrpt')).toContain('llm-abbrev-only');
+      expect(await searchSlugs('postgress')).toContain('llm-abbrev-only');
+      expect(await searchSlugs('tehcnology')).toContain('tech-overview');
+
+      // Unrelated queries must not return arbitrary results.
+      expect(await searchSlugs('zxqvbnm')).toEqual([]);
+      expect(await searchSlugs('models zxqvbnm')).toEqual([]);
+    },
+    LONG * 2,
+  );
+
+  it(
     'lists only indexable pages in the sitemap and hides inactive taxonomy without unpublishing',
     async () => {
       const fixture = await taxonomy();

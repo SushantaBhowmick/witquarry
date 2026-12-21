@@ -135,7 +135,12 @@
     "searchEmptyTitle": "No published articles match",
     "searchEmptyBody": "Check the spelling, try a broader word, or browse by category.",
     "searchArticles": "Articles",
-    "searchAuthors": "Authors"
+    "searchAuthors": "Authors",
+    "searchPending": "Searching...",
+    "searchLoadingResults": "Searching for “{query}”...",
+    "searchErrorTitle": "Search is temporarily unavailable",
+    "searchErrorBody": "We couldn't load search results right now. Please try again.",
+    "searchRetry": "Try again"
   },
   "auth": {
     "brandEyebrow": "Editorial knowledge platform",
