@@ -1,5 +1,4 @@
 import { randomUUID } from 'node:crypto';
-import { rm } from 'node:fs/promises';
 import request from 'supertest';
 import { Test } from '@nestjs/testing';
 import type { NestExpressApplication } from '@nestjs/platform-express';
@@ -8,8 +7,9 @@ import { MailerService } from '../src/auth/mailer.service.js';
 import { RateLimitService } from '../src/auth/rate-limit.service.js';
 import { configureApp } from '../src/configure-app.js';
 import { PrismaService } from '../src/database/prisma.service.js';
-import { localStorageRoot } from '../src/storage/storage.js';
 import { ORIGIN, publishing, type Agent } from './support/publishing.js';
+import { resetTestStorage } from './support/test-storage.js';
+import { truncateTables } from './support/truncate.js';
 
 const PUBLIC = '/api/v1/public';
 const LONG = 120_000;
@@ -23,7 +23,7 @@ describe('Reader engagement', () => {
   let guest: () => ReturnType<typeof request>;
 
   beforeAll(async () => {
-    await rm(localStorageRoot('test'), { recursive: true, force: true });
+    await resetTestStorage();
     const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
     app = moduleRef.createNestApplication<NestExpressApplication>({ bodyParser: false });
     configureApp(app);
@@ -38,7 +38,7 @@ describe('Reader engagement', () => {
   });
 
   beforeEach(async () => {
-    await prisma.client.$executeRawUnsafe('TRUNCATE TABLE "users", "media_assets", "tags", "categories" CASCADE');
+    await truncateTables(prisma, 'TRUNCATE TABLE "users", "media_assets", "tags", "categories" CASCADE');
     await prisma.client.topic.deleteMany({ where: { slug: { startsWith: 'e2e-engage-' } } });
     app.get(MailerService).captured.length = 0;
     app.get(RateLimitService).reset();

@@ -1,5 +1,4 @@
 import { randomUUID } from 'node:crypto';
-import { rm } from 'node:fs/promises';
 import { TOTP, URI } from 'otpauth';
 import sharp from 'sharp';
 import request from 'supertest';
@@ -12,7 +11,8 @@ import { CREATOR_TERMS_VERSION } from '../src/authors/terms.js';
 import { configureApp } from '../src/configure-app.js';
 import { PrismaService } from '../src/database/prisma.service.js';
 import { SearchDictionaryService } from '../src/search/search-dictionary.service.js';
-import { localStorageRoot } from '../src/storage/storage.js';
+import { resetTestStorage } from './support/test-storage.js';
+import { truncateTables } from './support/truncate.js';
 
 const ORIGIN = 'http://localhost:3000';
 const PASSWORD = 'Correct-horse1!';
@@ -37,7 +37,7 @@ describe('Public content platform', () => {
   let guest: () => ReturnType<typeof request>;
 
   beforeAll(async () => {
-    await rm(localStorageRoot('test'), { recursive: true, force: true });
+    await resetTestStorage();
     const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
     app = moduleRef.createNestApplication<NestExpressApplication>({ bodyParser: false });
     configureApp(app);
@@ -55,7 +55,7 @@ describe('Public content platform', () => {
   });
 
   beforeEach(async () => {
-    await prisma.client.$executeRawUnsafe('TRUNCATE TABLE "users", "media_assets", "tags", "categories" CASCADE');
+    await truncateTables(prisma, 'TRUNCATE TABLE "users", "media_assets", "tags", "categories" CASCADE');
     await prisma.client.topic.deleteMany({ where: { slug: { startsWith: 'e2e-public-' } } });
     await prisma.client.searchAlias.deleteMany();
     await app.get(SearchDictionaryService).seedMissingAliases();
@@ -415,6 +415,7 @@ describe('Public content platform', () => {
       const beyond = (await guest().get(`${PUBLIC}/search?q=lagoon&pageSize=2&page=4`).expect(200)).body;
       expect(beyond.data.articles).toEqual([]);
       expect(beyond.meta.total).toBe(5);
+      expect(typeof beyond.meta.searchReceipt).toBe('string');
     },
     LONG * 2,
   );

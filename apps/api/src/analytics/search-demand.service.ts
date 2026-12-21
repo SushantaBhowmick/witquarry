@@ -15,6 +15,7 @@ import { safeSearchDemandTerm } from './search-privacy.js';
 import { issueSearchReceipt, verifySearchReceipt } from './search-receipt.js';
 
 export const SEARCH_DEMAND_EVENT_RETENTION_DAYS = 2;
+export const SEARCH_DEMAND_AGGREGATE_RETENTION_DAYS = 90;
 export const SEARCH_OPPORTUNITY_MIN_SEARCHES = 5;
 const TOP_TERMS = 20;
 
@@ -28,6 +29,7 @@ export type SearchDemandContext = {
   userAgent?: string;
   authenticatedUserId?: string;
   analyticsEnabled?: boolean;
+  consentCookie?: string;
 };
 
 function isUniqueViolation(err: unknown): boolean {
@@ -64,11 +66,11 @@ export class SearchDemandService {
     if (isKnownBot(ctx.userAgent)) {
       return { accepted: false, reason: 'bot' };
     }
-    if (input.consentGranted !== true) {
-      return { accepted: false, reason: 'consent_required' };
-    }
     if (ctx.authenticatedUserId && ctx.analyticsEnabled === false) {
       return { accepted: false, reason: 'disabled' };
+    }
+    if (input.consentGranted !== true || ctx.consentCookie === 'denied') {
+      return { accepted: false, reason: 'consent_required' };
     }
 
     const payload = verifySearchReceipt(this.config.jwtSecret, input.receipt);
@@ -255,6 +257,20 @@ export class SearchDemandService {
     });
     if (apply && eligible > 0) {
       await this.prisma.client.searchDemandEvent.deleteMany({ where: { createdAt: { lt: cutoff } } });
+    }
+    return { cutoff: cutoff.toISOString(), eligible, applied: apply };
+  }
+
+  async pruneExpiredAggregates(
+    retentionDays = SEARCH_DEMAND_AGGREGATE_RETENTION_DAYS,
+    apply = false,
+  ): Promise<{ cutoff: string; eligible: number; applied: boolean }> {
+    const cutoff = toUtcDateOnly(new Date(Date.now() - retentionDays * 86_400_000));
+    const eligible = await this.prisma.client.searchDailyDemand.count({
+      where: { day: { lt: cutoff } },
+    });
+    if (apply && eligible > 0) {
+      await this.prisma.client.searchDailyDemand.deleteMany({ where: { day: { lt: cutoff } } });
     }
     return { cutoff: cutoff.toISOString(), eligible, applied: apply };
   }

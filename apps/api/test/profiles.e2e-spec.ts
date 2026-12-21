@@ -8,6 +8,7 @@ import { RateLimitService } from '../src/auth/rate-limit.service.js';
 import { CREATOR_TERMS_VERSION } from '../src/authors/terms.js';
 import { configureApp } from '../src/configure-app.js';
 import { PrismaService } from '../src/database/prisma.service.js';
+import { truncateTables } from './support/truncate.js';
 
 const ORIGIN = 'http://localhost:3000';
 const PASSWORD = 'Correct-horse1!';
@@ -36,7 +37,7 @@ describe('Reader preferences and author onboarding', () => {
   });
 
   beforeEach(async () => {
-    await prisma.client.$executeRawUnsafe('TRUNCATE TABLE "users" CASCADE');
+    await truncateTables(prisma, 'TRUNCATE TABLE "users" CASCADE');
     await prisma.client.topic.deleteMany({ where: { slug: { startsWith: 'e2e-' } } });
     mailer.captured.length = 0;
     app.get(RateLimitService).reset();

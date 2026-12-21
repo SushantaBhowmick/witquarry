@@ -7,11 +7,17 @@ import { authError, unauthorized } from '../auth/http.js';
 import { RateLimitService } from '../auth/rate-limit.service.js';
 import { AppConfigService } from '../config/app-config.service.js';
 import { AnalyticsService } from './analytics.service.js';
-import { IngestAnalyticsEventDto, IngestSearchDemandDto, UpdateAnalyticsPreferenceDto } from './dto.js';
+import {
+  IngestAnalyticsEventDto,
+  IngestSearchDemandDto,
+  UpdateAnalyticsConsentDto,
+  UpdateAnalyticsPreferenceDto,
+} from './dto.js';
 import { SearchDemandService } from './search-demand.service.js';
 
 const VISITOR_COOKIE = 'wq_aid';
 const SESSION_COOKIE = 'wq_asid';
+const CONSENT_COOKIE = 'wq_ac';
 const INGEST_LIMIT_PER_MIN = 120;
 
 function parseCookies(header?: string): Record<string, string> {
@@ -31,6 +37,24 @@ function isOriginAllowed(req: AuthRequest, allowedOrigin: string): boolean {
   const origin = req.headers.origin;
   if (!origin) return true;
   return origin === allowedOrigin;
+}
+
+function cookieOptions(secure: boolean, maxAge: number) {
+  return {
+    httpOnly: true,
+    secure,
+    sameSite: 'lax' as const,
+    path: '/api/v1/analytics',
+    maxAge,
+  };
+}
+
+function applyConsentCookies(res: Response, granted: boolean, secure: boolean): void {
+  res.cookie(CONSENT_COOKIE, granted ? 'granted' : 'denied', cookieOptions(secure, 365 * 24 * 60 * 60 * 1000));
+  if (!granted) {
+    res.clearCookie(VISITOR_COOKIE, { path: '/api/v1/analytics' });
+    res.clearCookie(SESSION_COOKIE, { path: '/api/v1/analytics' });
+  }
 }
 
 @ApiTags('Analytics')
@@ -77,24 +101,13 @@ export class AnalyticsController {
       ownHost,
       authenticatedUserId: req.auth?.userId,
       trustProxyGeo,
+      consentCookie: cookies[CONSENT_COOKIE],
     });
 
     const secure = this.config.nodeEnv === 'production';
     if (result.accepted && result.visitorId && result.sessionKey) {
-      res.cookie(VISITOR_COOKIE, result.visitorId, {
-        httpOnly: true,
-        secure,
-        sameSite: 'lax',
-        path: '/api/v1/analytics',
-        maxAge: 365 * 24 * 60 * 60 * 1000,
-      });
-      res.cookie(SESSION_COOKIE, result.sessionKey, {
-        httpOnly: true,
-        secure,
-        sameSite: 'lax',
-        path: '/api/v1/analytics',
-        maxAge: 30 * 60 * 1000,
-      });
+      res.cookie(VISITOR_COOKIE, result.visitorId, cookieOptions(secure, 365 * 24 * 60 * 60 * 1000));
+      res.cookie(SESSION_COOKIE, result.sessionKey, cookieOptions(secure, 30 * 60 * 1000));
     }
 
     return { accepted: result.accepted, reason: result.reason };
@@ -122,11 +135,30 @@ export class AnalyticsController {
       analyticsEnabled = (await this.analytics.getPreference(req.auth.userId)).analyticsEnabled;
     }
 
+    const cookies = parseCookies(req.headers.cookie);
     return this.demand.ingest(body, {
       userAgent: typeof req.headers['user-agent'] === 'string' ? req.headers['user-agent'] : undefined,
       authenticatedUserId: req.auth?.userId,
       analyticsEnabled,
+      consentCookie: cookies[CONSENT_COOKIE],
     });
+  }
+
+  @Public()
+  @OriginOnly()
+  @Post('analytics/consent')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'Persist the current browser analytics consent cookie and clear analytics identifiers on withdrawal' })
+  updateBrowserConsent(
+    @Req() req: AuthRequest,
+    @Res({ passthrough: true }) res: Response,
+    @Body() body: UpdateAnalyticsConsentDto,
+  ) {
+    if (!isOriginAllowed(req, this.config.webOrigin)) {
+      throw authError(403, 'ORIGIN_NOT_ALLOWED', 'Request origin is not allowed');
+    }
+    applyConsentCookies(res, body.granted, this.config.nodeEnv === 'production');
+    return { granted: body.granted };
   }
 
   @Get('me/analytics-preference')
@@ -137,10 +169,13 @@ export class AnalyticsController {
 
   @Patch('me/analytics-preference')
   @ApiOperation({ summary: 'Update current user analytics consent preference' })
-  updatePreference(
+  async updatePreference(
     @CurrentUser() user: AuthState,
     @Body() body: UpdateAnalyticsPreferenceDto,
+    @Res({ passthrough: true }) res: Response,
   ) {
-    return this.analytics.updatePreference(user.userId, body.analyticsEnabled);
+    const result = await this.analytics.updatePreference(user.userId, body.analyticsEnabled);
+    applyConsentCookies(res, result.analyticsEnabled, this.config.nodeEnv === 'production');
+    return result;
   }
 }

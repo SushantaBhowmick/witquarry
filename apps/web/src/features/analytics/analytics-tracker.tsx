@@ -3,16 +3,16 @@
 import { useEffect, useRef, useSyncExternalStore } from 'react';
 import { usePathname } from 'next/navigation';
 import { useTranslations } from 'next-intl';
-import { apiRequest } from '@/lib/api/client';
 import { useHydrated, useViewer } from '@/features/public/viewer';
 import { Button } from '@/components/ui/button';
 import {
-  clearAnalyticsConsent,
+  applyAnalyticsChoice,
   createEventId,
   readAnalyticsConsent,
   sendAnalyticsEvent,
   subscribeAnalyticsConsent,
-  writeAnalyticsConsent,
+  syncAuthenticatedAnalyticsPreference,
+  clearAnalyticsConsent,
   type AnalyticsConsentState,
 } from './consent';
 
@@ -39,7 +39,6 @@ export function PublicAnalyticsTracker() {
   const choiceEpochRef = useRef(0);
   const lastUserIdRef = useRef<string | undefined>(undefined);
 
-  // Sync account-level preference when signed in. Default-off is not a device decline.
   useEffect(() => {
     if (status !== 'authenticated' || !userId) return;
     const switched = lastUserIdRef.current !== undefined && lastUserIdRef.current !== userId;
@@ -49,21 +48,9 @@ export function PublicAnalyticsTracker() {
     }
     let cancelled = false;
     const epoch = choiceEpochRef.current;
-    void apiRequest<{ analyticsEnabled: boolean }>('/me/analytics-preference')
-      .then((res) => {
+    void syncAuthenticatedAnalyticsPreference()
+      .then(() => {
         if (cancelled || epoch !== choiceEpochRef.current) return;
-        if (res.analyticsEnabled) {
-          writeAnalyticsConsent('granted');
-          return;
-        }
-        // A guest Allow is stored only on this device until sign-in persists it.
-        if (!switched && readAnalyticsConsent() === 'granted') {
-          void apiRequest('/me/analytics-preference', {
-            method: 'PATCH',
-            csrf: true,
-            body: { analyticsEnabled: true },
-          }).catch(() => undefined);
-        }
       })
       .catch(() => {
         // Non-blocking
@@ -73,7 +60,6 @@ export function PublicAnalyticsTracker() {
     };
   }, [status, userId]);
 
-  // Track genuine public route navigations without duplicating remounts
   useEffect(() => {
     if (!hydrated || consent !== 'granted' || !pathname) return;
     if (lastTrackedPath === pathname) return;
@@ -93,14 +79,7 @@ export function PublicAnalyticsTracker() {
 
   async function handleChoice(choice: 'granted' | 'denied') {
     choiceEpochRef.current += 1;
-    writeAnalyticsConsent(choice);
-    if (status === 'authenticated') {
-      await apiRequest('/me/analytics-preference', {
-        method: 'PATCH',
-        csrf: true,
-        body: { analyticsEnabled: choice === 'granted' },
-      }).catch(() => {});
-    }
+    await applyAnalyticsChoice(choice, status === 'authenticated').catch(() => undefined);
   }
 
   if (!hydrated || consent !== 'unset') return null;

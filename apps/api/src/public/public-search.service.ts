@@ -6,7 +6,7 @@ import { PrismaService } from '../database/prisma.service.js';
 import { SearchDemandService } from '../analytics/search-demand.service.js';
 import { SearchDictionaryService } from '../search/search-dictionary.service.js';
 import { PublicContentService, type Paging } from './public-content.service.js';
-import { LIVE_FROM, liveWhere } from './public-eligibility.js';
+import { liveWhere } from './public-eligibility.js';
 import type { PublicSearch } from './public-views.js';
 
 export const SEARCH_MAX_LENGTH = 100;
@@ -34,6 +34,171 @@ export function normalizeQuery(raw: string | undefined): string {
 
 function escapeLike(value: string): string {
   return `%${value.replace(/[\\%_]/g, (char) => `\\${char}`)}%`;
+}
+
+/** Indexed title + subtitle vector. The expression must stay identical to the GIN migration. */
+const TITLE_SUBTITLE_DOC = Prisma.sql`(
+  setweight(to_tsvector('english', coalesce(r.title, '')), 'A')
+  || setweight(to_tsvector('english', coalesce(r.subtitle, '')), 'B')
+)`;
+
+function textMatchSql(
+  expression: Prisma.Sql,
+  query: string,
+  aliases: string[],
+  prefixTsQuery: string | null,
+  fuzzyTokens: string[],
+): Prisma.Sql {
+  const pattern = escapeLike(query);
+  const parts: Prisma.Sql[] = [
+    Prisma.sql`${expression} ILIKE ${pattern}`,
+    Prisma.sql`to_tsvector('english', coalesce(${expression}, '')) @@ websearch_to_tsquery('english', ${query})`,
+  ];
+  if (prefixTsQuery) {
+    parts.push(
+      Prisma.sql`to_tsvector('english', coalesce(${expression}, '')) @@ to_tsquery('english', ${prefixTsQuery})`,
+    );
+  }
+  for (const alias of aliases) {
+    const aliasPattern = escapeLike(alias);
+    parts.push(Prisma.sql`${expression} ILIKE ${aliasPattern}`);
+    parts.push(
+      Prisma.sql`to_tsvector('english', coalesce(${expression}, '')) @@ websearch_to_tsquery('english', ${alias})`,
+    );
+    const aliasPrefix = buildPrefixTsQuery(alias);
+    if (aliasPrefix) {
+      parts.push(
+        Prisma.sql`to_tsvector('english', coalesce(${expression}, '')) @@ to_tsquery('english', ${aliasPrefix})`,
+      );
+    }
+  }
+  for (const token of fuzzyTokens) {
+    parts.push(Prisma.sql`${expression} ILIKE ${escapeLike(token)}`);
+    parts.push(Prisma.sql`word_similarity(${token}, coalesce(${expression}, '')) >= ${FUZZY_THRESHOLD}`);
+  }
+  return Prisma.join(parts, ' OR ');
+}
+
+function unionSelects(parts: Prisma.Sql[]): Prisma.Sql {
+  return Prisma.join(parts, ' UNION ');
+}
+
+function revisionIdsWhere(condition: Prisma.Sql): Prisma.Sql {
+  return Prisma.sql`SELECT r.id FROM article_revisions r WHERE ${condition}`;
+}
+
+/** Index-friendly title/subtitle branches. Combined OR predicates previously forced sequential scans. */
+function titleSubtitleCandidateSql(
+  query: string,
+  aliases: string[],
+  prefixTsQuery: string | null,
+  fuzzyTokens: string[],
+): Prisma.Sql[] {
+  const pattern = escapeLike(query);
+  const parts: Prisma.Sql[] = [
+    revisionIdsWhere(Prisma.sql`${TITLE_SUBTITLE_DOC} @@ websearch_to_tsquery('english', ${query})`),
+    revisionIdsWhere(Prisma.sql`r.title ILIKE ${pattern}`),
+    revisionIdsWhere(Prisma.sql`r.subtitle ILIKE ${pattern}`),
+  ];
+  if (prefixTsQuery) {
+    parts.push(revisionIdsWhere(Prisma.sql`${TITLE_SUBTITLE_DOC} @@ to_tsquery('english', ${prefixTsQuery})`));
+  }
+  for (const alias of aliases) {
+    const aliasPattern = escapeLike(alias);
+    parts.push(revisionIdsWhere(Prisma.sql`${TITLE_SUBTITLE_DOC} @@ websearch_to_tsquery('english', ${alias})`));
+    parts.push(revisionIdsWhere(Prisma.sql`r.title ILIKE ${aliasPattern}`));
+    parts.push(revisionIdsWhere(Prisma.sql`r.subtitle ILIKE ${aliasPattern}`));
+    const aliasPrefix = buildPrefixTsQuery(alias);
+    if (aliasPrefix) {
+      parts.push(revisionIdsWhere(Prisma.sql`${TITLE_SUBTITLE_DOC} @@ to_tsquery('english', ${aliasPrefix})`));
+    }
+  }
+  for (const token of fuzzyTokens) {
+    const tokenPattern = escapeLike(token);
+    parts.push(revisionIdsWhere(Prisma.sql`r.title ILIKE ${tokenPattern}`));
+    parts.push(revisionIdsWhere(Prisma.sql`r.subtitle ILIKE ${tokenPattern}`));
+    parts.push(revisionIdsWhere(Prisma.sql`${token} <% coalesce(r.title, '')`));
+    parts.push(revisionIdsWhere(Prisma.sql`${token} <% coalesce(r.subtitle, '')`));
+  }
+  parts.push(revisionIdsWhere(Prisma.sql`concat_ws(' ', r.title, r.subtitle) ILIKE ${pattern}`));
+  for (const alias of aliases) {
+    parts.push(revisionIdsWhere(Prisma.sql`concat_ws(' ', r.title, r.subtitle) ILIKE ${escapeLike(alias)}`));
+  }
+  return parts;
+}
+
+function queryTokens(query: string): string[] {
+  return [...new Set((query.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).filter((token) => token.length >= 2))].slice(
+    0,
+    8,
+  );
+}
+
+/** One token may land on title, taxonomy or author; multi-word AND matches need the intersection. */
+function tokenCandidateSql(token: string, locale: string): Prisma.Sql {
+  const pattern = escapeLike(token);
+  const prefix = `${token}:*`;
+  const fuzzy = token.length >= FUZZY_MIN_TOKEN_LENGTH ? [token] : [];
+  const nameMatch = (expression: Prisma.Sql) => textMatchSql(expression, token, [], prefix, fuzzy);
+  return unionSelects([
+    revisionIdsWhere(Prisma.sql`${TITLE_SUBTITLE_DOC} @@ to_tsquery('english', ${prefix})`),
+    revisionIdsWhere(Prisma.sql`r.title ILIKE ${pattern}`),
+    revisionIdsWhere(Prisma.sql`r.subtitle ILIKE ${pattern}`),
+    ...(fuzzy.length > 0
+      ? [
+          revisionIdsWhere(Prisma.sql`${token} <% coalesce(r.title, '')`),
+          revisionIdsWhere(Prisma.sql`${token} <% coalesce(r.subtitle, '')`),
+        ]
+      : []),
+    Prisma.sql`
+      SELECT r.id
+      FROM article_revisions r
+      JOIN categories c ON c.id = r."categoryId" AND c."isActive"
+      JOIN category_translations ct ON ct."categoryId" = c.id AND ct.locale = ${locale}
+      WHERE ${nameMatch(Prisma.sql`ct.name`)}`,
+    Prisma.sql`
+      SELECT r.id
+      FROM article_revisions r
+      WHERE r."topicIds" && COALESCE((
+        SELECT array_agg(t.id)
+        FROM topics t
+        JOIN topic_translations tt ON tt."topicId" = t.id AND tt.locale = ${locale}
+        WHERE t."isActive" AND (${nameMatch(Prisma.sql`tt.name`)})
+      ), ARRAY[]::uuid[])`,
+    Prisma.sql`
+      SELECT r.id
+      FROM article_revisions r
+      WHERE r."tagIds" && COALESCE((
+        SELECT array_agg(g.id)
+        FROM tags g
+        WHERE g."isActive" AND (${nameMatch(Prisma.sql`g.name`)})
+      ), ARRAY[]::uuid[])`,
+    Prisma.sql`
+      SELECT l."publishedRevisionId" AS id
+      FROM author_profiles p
+      JOIN users u ON u.id = p."userId"
+      JOIN articles a ON a."authorId" = p.id
+      JOIN article_locales l ON l."articleId" = a.id
+      WHERE p.status = 'ACTIVE'
+        AND u.status = 'ACTIVE'
+        AND l.locale = ${locale}
+        AND l."publishedRevisionId" IS NOT NULL
+        AND ((${nameMatch(Prisma.sql`p."displayName"`)}) OR (${nameMatch(Prisma.sql`p.username`)}))`,
+  ]);
+}
+
+function splitFieldCandidateSql(query: string, locale: string): Prisma.Sql | null {
+  const tokens = queryTokens(query);
+  if (tokens.length < 2) {
+    return null;
+  }
+  return Prisma.sql`
+    SELECT id FROM (
+      ${Prisma.join(
+        tokens.map((token) => Prisma.sql`SELECT id FROM (${tokenCandidateSql(token, locale)}) AS token_hits`),
+        ' INTERSECT ',
+      )}
+    ) AS split_fields`;
 }
 
 /**
@@ -167,30 +332,100 @@ export class PublicSearchService {
         ? Prisma.sql`((${Prisma.join(fuzzyScoreParts, ' + ')}) / ${fuzzyTokens.length}::float) * 4.0`
         : Prisma.sql`0.0`;
 
-    // One bounded definition of the matching set for both the page and the total, so the total
-    // never depends on which page was asked for and every match is reachable through pagination.
+    const categoryNameMatch = textMatchSql(Prisma.sql`ct.name`, query, aliases, prefixTsQuery, fuzzyTokens);
+    const topicNameMatch = textMatchSql(Prisma.sql`tt.name`, query, aliases, prefixTsQuery, fuzzyTokens);
+    const tagNameMatch = textMatchSql(Prisma.sql`g.name`, query, aliases, prefixTsQuery, fuzzyTokens);
+    const authorNameMatch = textMatchSql(Prisma.sql`p."displayName"`, query, aliases, prefixTsQuery, fuzzyTokens);
+    const authorUsernameMatch = textMatchSql(Prisma.sql`p.username`, query, aliases, prefixTsQuery, fuzzyTokens);
+    const candidateBranches: Prisma.Sql[] = [
+      ...titleSubtitleCandidateSql(query, aliases, prefixTsQuery, fuzzyTokens),
+      Prisma.sql`
+        SELECT r.id
+        FROM article_revisions r
+        JOIN categories c ON c.id = r."categoryId" AND c."isActive"
+        JOIN category_translations ct ON ct."categoryId" = c.id AND ct.locale = ${locale}
+        WHERE ${categoryNameMatch}`,
+      Prisma.sql`
+        SELECT r.id
+        FROM article_revisions r
+        WHERE r."topicIds" && COALESCE((
+          SELECT array_agg(t.id)
+          FROM topics t
+          JOIN topic_translations tt ON tt."topicId" = t.id AND tt.locale = ${locale}
+          WHERE t."isActive" AND (${topicNameMatch})
+        ), ARRAY[]::uuid[])`,
+      Prisma.sql`
+        SELECT r.id
+        FROM article_revisions r
+        WHERE r."tagIds" && COALESCE((
+          SELECT array_agg(g.id)
+          FROM tags g
+          WHERE g."isActive" AND (${tagNameMatch})
+        ), ARRAY[]::uuid[])`,
+      Prisma.sql`
+        SELECT l."publishedRevisionId" AS id
+        FROM author_profiles p
+        JOIN users u ON u.id = p."userId"
+        JOIN articles a ON a."authorId" = p.id
+        JOIN article_locales l ON l."articleId" = a.id
+        WHERE p.status = 'ACTIVE'
+          AND u.status = 'ACTIVE'
+          AND l.locale = ${locale}
+          AND l."publishedRevisionId" IS NOT NULL
+          AND ((${authorNameMatch}) OR (${authorUsernameMatch}))`,
+    ];
+    const splitFields = splitFieldCandidateSql(query, locale);
+    if (splitFields) {
+      candidateBranches.push(splitFields);
+    }
+
+    // Candidate lookup is a UNION of independently indexable predicates. Ranking documents
+    // are built only for live rows in that superset.
     const hits = Prisma.sql`
-      WITH docs AS (
+      WITH candidate_revisions AS MATERIALIZED (
+        ${unionSelects(candidateBranches)}
+      ), candidates AS (
+        SELECT DISTINCT l.id
+        FROM candidate_revisions cr
+        JOIN article_locales l ON l."publishedRevisionId" = cr.id
+        JOIN articles a ON a.id = l."articleId"
+        JOIN author_profiles p ON p.id = a."authorId"
+        JOIN users u ON u.id = p."userId"
+        JOIN article_revisions r ON r.id = l."publishedRevisionId"
+        WHERE ${liveWhere(locale)}
+      ), topic_names AS (
+        SELECT cand.id, string_agg(tt.name, ' ') AS names
+        FROM candidates cand
+        JOIN article_locales l ON l.id = cand.id
+        JOIN article_revisions r ON r.id = l."publishedRevisionId"
+        JOIN topics t ON t.id = ANY(r."topicIds") AND t."isActive"
+        JOIN topic_translations tt ON tt."topicId" = t.id AND tt.locale = ${locale}
+        GROUP BY cand.id
+      ), tag_names AS (
+        SELECT cand.id, string_agg(g.name, ' ') AS names
+        FROM candidates cand
+        JOIN article_locales l ON l.id = cand.id
+        JOIN article_revisions r ON r.id = l."publishedRevisionId"
+        JOIN tags g ON g.id = ANY(r."tagIds") AND g."isActive"
+        GROUP BY cand.id
+      ), docs AS (
         SELECT l.id, l."firstPublishedAt", r.title, r.subtitle,
           concat_ws(' ', r.title, r.subtitle, ct.name, tp.names, tg.names, p."displayName") AS haystack,
           (
-            setweight(to_tsvector('english', coalesce(r.title, '')), 'A')
-            || setweight(to_tsvector('english', coalesce(r.subtitle, '')), 'B')
+            ${TITLE_SUBTITLE_DOC}
           )
             || setweight(to_tsvector('english', concat_ws(' ', ct.name, tp.names, tg.names)), 'C')
             || setweight(to_tsvector('simple', p."displayName"), 'B') AS doc
-        FROM ${LIVE_FROM}
+        FROM candidates cand
+        JOIN article_locales l ON l.id = cand.id
+        JOIN articles a ON a.id = l."articleId"
+        JOIN author_profiles p ON p.id = a."authorId"
+        JOIN users u ON u.id = p."userId"
+        JOIN article_revisions r ON r.id = l."publishedRevisionId"
         LEFT JOIN categories c ON c.id = r."categoryId" AND c."isActive"
         LEFT JOIN category_translations ct ON ct."categoryId" = c.id AND ct.locale = ${locale}
-        LEFT JOIN LATERAL (
-          SELECT string_agg(tt.name, ' ') AS names FROM topics t
-          JOIN topic_translations tt ON tt."topicId" = t.id AND tt.locale = ${locale}
-          WHERE t.id = ANY(r."topicIds") AND t."isActive"
-        ) tp ON true
-        LEFT JOIN LATERAL (
-          SELECT string_agg(g.name, ' ') AS names FROM tags g
-          WHERE g.id = ANY(r."tagIds") AND g."isActive"
-        ) tg ON true
+        LEFT JOIN topic_names tp ON tp.id = cand.id
+        LEFT JOIN tag_names tg ON tg.id = cand.id
         WHERE ${liveWhere(locale)}
       ), matched AS (
         SELECT id, "firstPublishedAt",
@@ -216,38 +451,60 @@ export class PublicSearchService {
         LIMIT ${SEARCH_MAX_CANDIDATES}
       )`;
 
-    const [rows, totals, authors] = await Promise.all([
+    const [rows, totals, authors] = await this.prisma.client.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT set_config('pg_trgm.word_similarity_threshold', ${String(FUZZY_THRESHOLD)}, true)`;
       // Equal scores fall back to publication date, then the unique row ID, so every row has
       // exactly one position and no page repeats or skips a result.
-      this.prisma.client.$queryRaw<Array<{ id: string }>>`
+      const pageRows = await tx.$queryRaw<Array<{ id: string | null; total: number }>>`
         ${hits}
-        SELECT id FROM hits
-        ORDER BY score DESC, "firstPublishedAt" DESC, id DESC
-        LIMIT ${paging.pageSize} OFFSET ${(paging.page - 1) * paging.pageSize}`,
-      this.prisma.client.$queryRaw<Array<{ total: number }>>`${hits} SELECT count(*)::int AS total FROM hits`,
-      paging.page === 1
-        ? this.prisma.client.$queryRaw<Array<{ id: string; count: number }>>`
-            SELECT p.id, count(*)::int AS count FROM ${LIVE_FROM}
-            WHERE ${liveWhere(locale)} AND (
-              p."displayName" ILIKE ${pattern}
-              OR p.username ILIKE ${pattern}
-              OR (${
-                fuzzyTokens.length === 1
-                  ? Prisma.sql`word_similarity(${fuzzyTokens[0]}, p."displayName") >= ${FUZZY_THRESHOLD}`
-                  : Prisma.sql`FALSE`
-              })
-            )
+        SELECT page.id, totals.total
+        FROM (SELECT count(*)::int AS total FROM hits) totals
+        LEFT JOIN LATERAL (
+          SELECT id FROM hits
+          ORDER BY score DESC, "firstPublishedAt" DESC, id DESC
+          LIMIT ${paging.pageSize} OFFSET ${(paging.page - 1) * paging.pageSize}
+        ) page ON true`;
+      const found = pageRows.flatMap((row) => (row.id ? [{ id: row.id }] : []));
+      const counted = [{ total: pageRows[0]?.total ?? 0 }];
+      const authorRows =
+        paging.page === 1
+          ? await tx.$queryRaw<Array<{ id: string; count: number }>>`
+            SELECT p.id, count(*)::int AS count
+            FROM author_profiles p
+            JOIN users u ON u.id = p."userId"
+            JOIN articles a ON a."authorId" = p.id
+            JOIN article_locales l ON l."articleId" = a.id
+            WHERE p.status = 'ACTIVE'
+              AND u.status = 'ACTIVE'
+              AND a."archivedAt" IS NULL
+              AND l.locale = ${locale}
+              AND l.slug IS NOT NULL
+              AND l."firstPublishedAt" IS NOT NULL
+              AND l."publishedAt" IS NOT NULL
+              AND l."publishedRevisionId" IS NOT NULL
+              AND (
+                p."displayName" ILIKE ${pattern}
+                OR p.username ILIKE ${pattern}
+                OR (${
+                  fuzzyTokens.length === 1
+                    ? Prisma.sql`${fuzzyTokens[0]} <% p."displayName"`
+                    : Prisma.sql`FALSE`
+                })
+              )
             GROUP BY p.id
             ORDER BY count(*) DESC, p.id
             LIMIT ${SEARCH_AUTHORS}`
-        : Promise.resolve([]),
-    ]);
+          : [];
+      return [found, counted, authorRows] as const;
+    });
     const [articles, authorSummaries] = await Promise.all([
       this.content.cardsByIds(rows.map((row) => row.id)),
       this.content.authorSummaries(authors),
     ]);
     const total = totals[0]?.total ?? 0;
-    const hasResults = total > 0 || authorSummaries.length > 0;
+    // Result availability is based on the complete candidate set, not the current page.
+    // Page 2+ omits the author sidecar, so author matches are counted only on page 1.
+    const hasResults = total > 0 || authors.length > 0;
     return {
       query,
       articles,

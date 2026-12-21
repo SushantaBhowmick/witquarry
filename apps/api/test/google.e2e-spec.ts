@@ -8,6 +8,7 @@ import { MailerService } from '../src/auth/mailer.service.js';
 import { RateLimitService } from '../src/auth/rate-limit.service.js';
 import { configureApp } from '../src/configure-app.js';
 import { PrismaService } from '../src/database/prisma.service.js';
+import { truncateTables } from './support/truncate.js';
 
 const ORIGIN = 'http://localhost:3000';
 const PASSWORD = 'Correct-horse1!';
@@ -42,7 +43,7 @@ describe('Google sign-in', () => {
   beforeEach(async () => {
     profile.sub = 'google-subject';
     profile.email = 'google.user@example.com';
-    await prisma.client.$executeRawUnsafe('TRUNCATE TABLE "users" CASCADE');
+    await truncateTables(prisma, 'TRUNCATE TABLE "users" CASCADE');
     app.get(MailerService).captured.length = 0;
     app.get(RateLimitService).reset();
   });

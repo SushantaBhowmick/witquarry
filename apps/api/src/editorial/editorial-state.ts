@@ -121,27 +121,25 @@ export async function loadEditorialSummary(
   locale: EditorialLocale,
   draft: SnapshotFingerprint,
 ): Promise<EditorialSummary> {
-  const [latest, published] = await Promise.all([
-    db.editorialSubmission.findFirst({
-      where: { localeId: locale.id },
-      orderBy: { number: 'desc' },
-      select: {
-        id: true,
-        number: true,
-        status: true,
-        submittedAt: true,
-        resolvedAt: true,
-        revision: { select: { version: true } },
-        decision: { select: { kind: true, feedback: true, createdAt: true } },
-      },
-    }),
-    locale.publishedRevisionId
-      ? db.articleRevision.findUnique({
-          where: { id: locale.publishedRevisionId },
-          select: { version: true, contentHash: true, coverAlt: true, coverCredit: true },
-        })
-      : null,
-  ]);
+  const latest = await db.editorialSubmission.findFirst({
+    where: { localeId: locale.id },
+    orderBy: { number: 'desc' },
+    select: {
+      id: true,
+      number: true,
+      status: true,
+      submittedAt: true,
+      resolvedAt: true,
+      revision: { select: { version: true } },
+      decision: { select: { kind: true, feedback: true, createdAt: true } },
+    },
+  });
+  const published = locale.publishedRevisionId
+    ? await db.articleRevision.findUnique({
+        where: { id: locale.publishedRevisionId },
+        select: { version: true, contentHash: true, coverAlt: true, coverCredit: true },
+      })
+    : null;
   return {
     state: locale.workflowState,
     submission: latest

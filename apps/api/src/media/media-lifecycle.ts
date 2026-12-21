@@ -28,15 +28,16 @@ export async function lockAsset(
 
 /** Every place that may point at an asset: profiles, categories, article drafts and revisions. */
 export async function countReferences(db: DbClient, id: string): Promise<number> {
-  const counts = await Promise.all([
-    db.user.count({ where: { avatarAssetId: id } }),
-    db.authorProfile.count({ where: { avatarAssetId: id } }),
-    db.category.count({ where: { imageAssetId: id } }),
-    db.articleDraftMedia.count({ where: { assetId: id } }),
-    db.articleRevisionMedia.count({ where: { assetId: id } }),
-    db.draftWorkspace.count({ where: { coverAssetId: id } }),
-    db.articleRevision.count({ where: { coverAssetId: id } }),
-  ]);
+  // Sequential: releaseAsset counts references on a transaction client.
+  const counts = [
+    await db.user.count({ where: { avatarAssetId: id } }),
+    await db.authorProfile.count({ where: { avatarAssetId: id } }),
+    await db.category.count({ where: { imageAssetId: id } }),
+    await db.articleDraftMedia.count({ where: { assetId: id } }),
+    await db.articleRevisionMedia.count({ where: { assetId: id } }),
+    await db.draftWorkspace.count({ where: { coverAssetId: id } }),
+    await db.articleRevision.count({ where: { coverAssetId: id } }),
+  ];
   return counts.reduce((sum, count) => sum + count, 0);
 }
 

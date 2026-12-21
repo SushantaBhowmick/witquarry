@@ -73,6 +73,11 @@ export class UpdateAnalyticsPreferenceDto {
   analyticsEnabled!: boolean;
 }
 
+export class UpdateAnalyticsConsentDto {
+  @IsBoolean()
+  granted!: boolean;
+}
+
 export class IngestSearchDemandDto {
   @IsUUID()
   eventId!: string;

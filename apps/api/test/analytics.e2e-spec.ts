@@ -1,5 +1,4 @@
 import { randomUUID } from 'node:crypto';
-import { rm } from 'node:fs/promises';
 import request from 'supertest';
 import { Test } from '@nestjs/testing';
 import type { NestExpressApplication } from '@nestjs/platform-express';
@@ -9,8 +8,9 @@ import { MailerService } from '../src/auth/mailer.service.js';
 import { RateLimitService } from '../src/auth/rate-limit.service.js';
 import { configureApp } from '../src/configure-app.js';
 import { PrismaService } from '../src/database/prisma.service.js';
-import { localStorageRoot } from '../src/storage/storage.js';
 import { publishing } from './support/publishing.js';
+import { resetTestStorage } from './support/test-storage.js';
+import { truncateTables } from './support/truncate.js';
 
 const LONG = 120_000;
 const ORIGIN = 'http://localhost:3000';
@@ -23,7 +23,7 @@ describe('First-party analytics & author/admin dashboards (M1.4.4)', () => {
   let guest: () => ReturnType<typeof request>;
 
   beforeAll(async () => {
-    await rm(localStorageRoot('test'), { recursive: true, force: true });
+    await resetTestStorage();
     const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
     app = moduleRef.createNestApplication<NestExpressApplication>({ bodyParser: false });
     configureApp(app);
@@ -39,7 +39,8 @@ describe('First-party analytics & author/admin dashboards (M1.4.4)', () => {
   });
 
   beforeEach(async () => {
-    await prisma.client.$executeRawUnsafe(
+    await truncateTables(
+      prisma,
       'TRUNCATE TABLE "analytics_events", "analytics_sessions", "analytics_daily_platform", "analytics_daily_article", "search_daily_demand", "search_demand_events", "users", "media_assets", "tags", "categories" CASCADE',
     );
     await prisma.client.topic.deleteMany({ where: { slug: { startsWith: 'e2e-an-' } } });
@@ -199,6 +200,25 @@ describe('First-party analytics & author/admin dashboards (M1.4.4)', () => {
         })
         .expect(202);
       expect(afterWithdraw.body.data).toMatchObject({ accepted: false, reason: 'disabled' });
+
+      const deniedCookie = await guest()
+        .post('/api/v1/analytics/consent')
+        .set('Origin', ORIGIN)
+        .send({ granted: false })
+        .expect(200);
+      expect(deniedCookie.body.data).toMatchObject({ granted: false });
+      const staleGrant = await guest()
+        .post('/api/v1/analytics/events')
+        .set('Origin', ORIGIN)
+        .set('Cookie', 'wq_ac=denied')
+        .send({
+          eventId: randomUUID(),
+          eventType: 'PAGE_VIEW',
+          routePath: '/en',
+          consentGranted: true,
+        })
+        .expect(202);
+      expect(staleGrant.body.data).toMatchObject({ accepted: false, reason: 'consent_required' });
     },
     LONG,
   );

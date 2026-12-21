@@ -1,6 +1,7 @@
 import { getTranslations } from 'next-intl/server';
 import type { ReactNode } from 'react';
 import { Link } from '@/i18n/navigation';
+import { FooterPrivacyPreferences } from '@/features/analytics/privacy-preferences';
 import { FooterAccountLinks } from '@/features/public/footer-account-links';
 import { Container } from '@/components/ui/container';
 
@@ -39,6 +40,9 @@ export async function PublicFooter() {
             </li>
             <li>
               <FooterLink href="/search">{t('search')}</FooterLink>
+            </li>
+            <li>
+              <FooterPrivacyPreferences />
             </li>
           </ul>
         </nav>

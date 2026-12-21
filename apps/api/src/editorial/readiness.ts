@@ -79,15 +79,16 @@ export async function readinessProblems(
     add('topicIds', 'REQUIRED');
   }
 
-  const [category, topics, tags, media] = await Promise.all([
-    input.categoryId ? db.category.findUnique({ where: { id: input.categoryId }, select: { isActive: true } }) : null,
-    db.topic.count({ where: { id: { in: input.topicIds }, isActive: true } }),
-    db.tag.count({ where: { id: { in: input.tagIds }, isActive: true } }),
-    db.mediaAsset.findMany({
-      where: { id: { in: input.mediaIds } },
-      select: { id: true, ownerId: true, status: true, purpose: true },
-    }),
-  ]);
+  // Sequential queries: submit/publish pass a transaction client, which cannot run overlapping statements.
+  const category = input.categoryId
+    ? await db.category.findUnique({ where: { id: input.categoryId }, select: { isActive: true } })
+    : null;
+  const topics = await db.topic.count({ where: { id: { in: input.topicIds }, isActive: true } });
+  const tags = await db.tag.count({ where: { id: { in: input.tagIds }, isActive: true } });
+  const media = await db.mediaAsset.findMany({
+    where: { id: { in: input.mediaIds } },
+    select: { id: true, ownerId: true, status: true, purpose: true },
+  });
   if (!input.categoryId) {
     add('categoryId', 'REQUIRED');
   } else if (!category?.isActive) {

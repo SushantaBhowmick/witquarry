@@ -21,24 +21,49 @@ export const REVISION_CONTENT_INCLUDE = {
 
 export type RevisionContentRow = Prisma.ArticleRevisionGetPayload<{ include: typeof REVISION_CONTENT_INCLUDE }>;
 
+/** Sequential relation loads so a transaction client never runs overlapping queries. */
+export async function loadRevisionContent(db: DbClient, revisionId: string): Promise<RevisionContentRow> {
+  const revision = await db.articleRevision.findUniqueOrThrow({ where: { id: revisionId } });
+  const sources = await db.articleSource.findMany({
+    where: { revisionId },
+    orderBy: REVISION_CONTENT_INCLUDE.sources.orderBy,
+    select: REVISION_CONTENT_INCLUDE.sources.select,
+  });
+  const media = await db.articleRevisionMedia.findMany({
+    where: { revisionId },
+    select: REVISION_CONTENT_INCLUDE.media.select,
+  });
+  const category = revision.categoryId
+    ? await db.category.findUnique({
+        where: { id: revision.categoryId },
+        select: REVISION_CONTENT_INCLUDE.category.select,
+      })
+    : null;
+  return { ...revision, sources, media, category };
+}
+
 export type TaxonomyItem = { id: string; slug: string; name: string; isActive: boolean };
 
 export async function revisionTaxonomy(
   db: DbClient,
   revision: Pick<RevisionContentRow, 'topicIds' | 'tagIds' | 'category'>,
 ): Promise<{ category: TaxonomyItem | null; topics: TaxonomyItem[]; tags: TaxonomyItem[] }> {
-  const [topics, tags] = await Promise.all([
-    db.topic.findMany({
-      where: { id: { in: revision.topicIds } },
-      include: { translations: true },
-      orderBy: { displayOrder: 'asc' },
-    }),
-    db.tag.findMany({
-      where: { id: { in: revision.tagIds } },
-      select: { id: true, slug: true, name: true, isActive: true },
-      orderBy: { name: 'asc' },
-    }),
-  ]);
+  const topics = await db.topic.findMany({
+    where: { id: { in: revision.topicIds } },
+    orderBy: { displayOrder: 'asc' },
+  });
+  const translations = await db.topicTranslation.findMany({
+    where: { topicId: { in: revision.topicIds } },
+  });
+  const topicsWithTranslations = topics.map((topic) => ({
+    ...topic,
+    translations: translations.filter((row) => row.topicId === topic.id),
+  }));
+  const tags = await db.tag.findMany({
+    where: { id: { in: revision.tagIds } },
+    select: { id: true, slug: true, name: true, isActive: true },
+    orderBy: { name: 'asc' },
+  });
   const category = revision.category;
   return {
     category: category
@@ -49,7 +74,7 @@ export async function revisionTaxonomy(
           isActive: category.isActive,
         }
       : null,
-    topics: topics.map((topic) => {
+    topics: topicsWithTranslations.map((topic) => {
       const view = toTopicView(topic, ARTICLE_LOCALE);
       return { id: view.id, slug: view.slug, name: view.name, isActive: view.isActive };
     }),

@@ -7,7 +7,6 @@ import type { Paged, PublicSearch } from '@/lib/public/types';
 import { StoryRow, authorHref } from '@/features/public/article-cards';
 import { pageMetadata, withSiteName } from '@/features/public/metadata';
 import { Pagination, SectionHeading } from '@/features/public/page-parts';
-// import { SEARCH_QUERY_MAX, SearchShell } from '@/features/public/search-shell';
 import { SearchDemandTracker } from '@/features/public/search-demand-tracker';
 import { SearchShell } from '@/features/public/search-shell';
 import { SEARCH_QUERY_MAX } from '@/features/public/search-state';
@@ -117,6 +116,19 @@ export default async function SearchPage({ params, searchParams }: Props) {
                 ))}
                 <Pagination meta={results.meta} pathname="/search" query={{ ...preservedParams, q }} />
               </section>
+            ) : results.meta.total > 0 ? (
+              <EmptyState
+                icon={SearchX}
+                title={t('searchPageEmptyTitle')}
+                description={t('searchPageEmptyBody')}
+                action={
+                  <Button asChild variant="secondary">
+                    <Link href={{ pathname: '/search', query: { ...preservedParams, q } }}>
+                      {t('searchPageEmptyAction')}
+                    </Link>
+                  </Button>
+                }
+              />
             ) : results.items.authors.length === 0 ? (
               <EmptyState
                 icon={SearchX}

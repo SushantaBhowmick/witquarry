@@ -33,7 +33,9 @@ import {
 } from './editorial-state.js';
 import { editorialConflict } from './editorial.service.js';
 import { readinessProblems } from './readiness.js';
+
 import {
+  loadRevisionContent,
   REVISION_CONTENT_INCLUDE,
   revisionReadinessInput,
   revisionTaxonomy,
@@ -532,10 +534,7 @@ export class EditorialReviewService {
       if (!PUBLISHABLE_AUTHOR.has(authorStatus)) {
         throw authError(409, 'AUTHOR_NOT_PUBLISHABLE', 'This author cannot be published right now');
       }
-      const revision = await tx.articleRevision.findUniqueOrThrow({
-        where: { id: revisionId },
-        include: REVISION_CONTENT_INCLUDE,
-      });
+      const revision = await loadRevisionContent(tx, revisionId);
       if (!revision.slug || revision.slug !== locale.slug) {
         throw authError(409, 'SLUG_MISMATCH', 'The approved version has a different URL slug than the article');
       }

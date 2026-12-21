@@ -34,6 +34,7 @@ export type IngestContext = {
   ownHost?: string;
   authenticatedUserId?: string;
   trustProxyGeo?: boolean;
+  consentCookie?: string;
 };
 
 export type IngestResult = {
@@ -84,21 +85,21 @@ export class AnalyticsService {
       return { accepted: false, reason: 'bot' };
     }
 
-    if (dto.consentGranted !== true) {
-      return { accepted: false, reason: 'consent_required' };
-    }
-
     const routePath = sanitizeRoutePath(dto.routePath);
     if (!routePath) {
       throw authError(400, 'INVALID_ROUTE', 'Route is not eligible for public analytics');
     }
 
-    // If signed in, respect account-level analytics preference
+    // Signed-in accounts stay disabled even if a stale browser body still claims consent.
     if (ctx.authenticatedUserId) {
       const pref = await this.getPreference(ctx.authenticatedUserId);
       if (!pref.analyticsEnabled) {
         return { accepted: false, reason: 'disabled' };
       }
+    }
+
+    if (dto.consentGranted !== true || ctx.consentCookie === 'denied') {
+      return { accepted: false, reason: 'consent_required' };
     }
 
     const isArticleEvent =
@@ -910,34 +911,42 @@ export class AnalyticsService {
         JOIN articles a ON a.id = l."articleId"
         JOIN author_profiles p ON p.id = a."authorId"
         JOIN users u ON u.id = p."userId"
-        JOIN article_revisions r ON r.id = l."publishedRevisionId"
+          JOIN article_revisions r ON r.id = l."publishedRevisionId"
         LEFT JOIN (
-          SELECT "articleId",
-                 COALESCE(SUM("articleViews"), 0)::int AS views,
-                 COALESCE(SUM("qualifiedReads"), 0)::int AS reads
-          FROM analytics_daily_article
-          WHERE date >= ${range.from} AND date <= ${range.to}
-          GROUP BY "articleId"
+          SELECT d."articleId",
+                 COALESCE(SUM(d."articleViews"), 0)::int AS views,
+                 COALESCE(SUM(d."qualifiedReads"), 0)::int AS reads
+          FROM articles owned
+          JOIN analytics_daily_article d ON d."articleId" = owned.id
+          WHERE owned."authorId" = ${author.id}::uuid
+            AND d.date >= ${range.from} AND d.date <= ${range.to}
+          GROUP BY d."articleId"
         ) m ON m."articleId" = l."articleId"
         LEFT JOIN (
           SELECT rx."articleId" AS "articleId", count(*)::int AS likes
-          FROM article_reactions rx
+          FROM articles owned
+          JOIN article_reactions rx ON rx."articleId" = owned.id
           JOIN users ru ON ru.id = rx."userId"
-          WHERE rx.type = 'LIKE' AND ru.status = 'ACTIVE'
+          WHERE owned."authorId" = ${author.id}::uuid
+            AND rx.type = 'LIKE' AND ru.status = 'ACTIVE'
           GROUP BY rx."articleId"
         ) likes ON likes."articleId" = l."articleId"
         LEFT JOIN (
           SELECT rx."articleId" AS "articleId", count(*)::int AS dislikes
-          FROM article_reactions rx
+          FROM articles owned
+          JOIN article_reactions rx ON rx."articleId" = owned.id
           JOIN users ru ON ru.id = rx."userId"
-          WHERE rx.type = 'DISLIKE' AND ru.status = 'ACTIVE'
+          WHERE owned."authorId" = ${author.id}::uuid
+            AND rx.type = 'DISLIKE' AND ru.status = 'ACTIVE'
           GROUP BY rx."articleId"
         ) dislikes ON dislikes."articleId" = l."articleId"
         LEFT JOIN (
-          SELECT "articleId", count(*)::int AS comments
-          FROM comments
-          WHERE status = 'VISIBLE'
-          GROUP BY "articleId"
+          SELECT c."articleId", count(*)::int AS comments
+          FROM articles owned
+          JOIN comments c ON c."articleId" = owned.id
+          WHERE owned."authorId" = ${author.id}::uuid
+            AND c.status = 'VISIBLE'
+          GROUP BY c."articleId"
         ) comments ON comments."articleId" = l."articleId"
         WHERE a."authorId" = ${author.id}::uuid
           AND l."publishedRevisionId" IS NOT NULL
@@ -985,6 +994,7 @@ export class AnalyticsService {
     }
 
     await this.demand.pruneExpiredEvents(undefined, apply);
+    await this.demand.pruneExpiredAggregates(undefined, apply);
 
     return {
       cutoffDate: formatUtcDate(cutoff),

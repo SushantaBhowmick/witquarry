@@ -71,12 +71,39 @@ export type DraftRow = Prisma.DraftWorkspaceGetPayload<{ include: typeof DRAFT_I
 export async function findOwnDraft(db: DbClient, authorId: string, articleId: string): Promise<DraftRow> {
   const draft = await db.draftWorkspace.findFirst({
     where: { locale: { locale: ARTICLE_LOCALE, articleId, article: { authorId } } },
-    include: DRAFT_INCLUDE,
   });
   if (!draft) {
     throw notFound();
   }
-  return draft;
+  // Load relations one at a time so a transaction client never runs overlapping queries.
+  const locale = await db.articleLocale.findUniqueOrThrow({
+    where: { id: draft.localeId },
+    select: DRAFT_INCLUDE.locale.select,
+  });
+  const category = draft.categoryId
+    ? await db.category.findUnique({
+        where: { id: draft.categoryId },
+        include: DRAFT_INCLUDE.category.include,
+      })
+    : null;
+  const topics = await db.articleDraftTopic.findMany({
+    where: { localeId: draft.localeId },
+    select: DRAFT_INCLUDE.topics.select,
+  });
+  const tags = await db.articleDraftTag.findMany({
+    where: { localeId: draft.localeId },
+    select: DRAFT_INCLUDE.tags.select,
+  });
+  const sources = await db.articleSource.findMany({
+    where: { draftId: draft.localeId },
+    orderBy: DRAFT_INCLUDE.sources.orderBy,
+    select: DRAFT_INCLUDE.sources.select,
+  });
+  const media = await db.articleDraftMedia.findMany({
+    where: { localeId: draft.localeId },
+    select: DRAFT_INCLUDE.media.select,
+  });
+  return { ...draft, locale, category, topics, tags, sources, media };
 }
 
 /** Row-locks the draft so saves, checkpoints, restores and editorial actions see a stable state. */
@@ -185,10 +212,9 @@ export type ArticleDetail = {
 };
 
 export async function loadArticleDetail(db: DbClient, draft: DraftRow): Promise<ArticleDetail> {
-  const [latest, editorial] = await Promise.all([
-    latestRevision(db, draft.localeId),
-    loadEditorialSummary(db, draft.locale, snapshotFingerprint(draftSnapshot(draft))),
-  ]);
+  // Sequential: this helper is also safe if a caller ever passes a transaction client.
+  const latest = await latestRevision(db, draft.localeId);
+  const editorial = await loadEditorialSummary(db, draft.locale, snapshotFingerprint(draftSnapshot(draft)));
   return toArticleDetail(draft, latest, editorial);
 }
 

@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { readdir, rm } from 'node:fs/promises';
+import { readdir } from 'node:fs/promises';
 import { TOTP, URI } from 'otpauth';
 import sharp from 'sharp';
 import request from 'supertest';
@@ -14,6 +14,8 @@ import { configureApp } from '../src/configure-app.js';
 import { PrismaService } from '../src/database/prisma.service.js';
 import { findOrphans } from '../src/media/media-lifecycle.js';
 import { localStorageRoot } from '../src/storage/storage.js';
+import { ensureTestStorage, resetTestStorage } from './support/test-storage.js';
+import { truncateTables } from './support/truncate.js';
 
 const ORIGIN = 'http://localhost:3000';
 const PASSWORD = 'Correct-horse1!';
@@ -32,7 +34,7 @@ describe('Editorial review and publishing', () => {
   let png: Buffer;
 
   beforeAll(async () => {
-    await rm(localStorageRoot('test'), { recursive: true, force: true });
+    await resetTestStorage();
     const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
     app = moduleRef.createNestApplication<NestExpressApplication>({ bodyParser: false });
     configureApp(app);
@@ -49,7 +51,7 @@ describe('Editorial review and publishing', () => {
   });
 
   beforeEach(async () => {
-    await prisma.client.$executeRawUnsafe('TRUNCATE TABLE "users", "media_assets", "tags", "categories" CASCADE');
+    await truncateTables(prisma, 'TRUNCATE TABLE "users", "media_assets", "tags", "categories" CASCADE');
     await prisma.client.topic.deleteMany({ where: { slug: { startsWith: 'e2e-editorial-' } } });
     mailer.captured.length = 0;
     app.get(RateLimitService).reset();
@@ -910,6 +912,7 @@ describe('Editorial review and publishing', () => {
 
   /** Every object in the isolated test storage, to prove metadata edits upload nothing. */
   async function storedFiles(): Promise<string[]> {
+    await ensureTestStorage();
     return (await readdir(localStorageRoot('test'), { recursive: true })).sort();
   }
 

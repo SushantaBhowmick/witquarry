@@ -17,6 +17,7 @@ import {
   ensureCsrf,
   subscribeAuthEvents,
 } from '../api/client';
+import { resetAnalyticsAfterLogout, syncAuthenticatedAnalyticsPreference } from '@/features/analytics/consent';
 import type { LoginResult, PublicUser, SessionRow } from '../api/types';
 import { isApiError } from '../api/errors';
 import type { AuthState, AuthStatus } from './types';
@@ -93,10 +94,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [load]);
 
   useEffect(() => {
+    if (state.status === 'authenticated' && state.user?.id) {
+      void syncAuthenticatedAnalyticsPreference().catch(() => undefined);
+    }
+  }, [state.status, state.user?.id]);
+
+  useEffect(() => {
     void refresh();
     return subscribeAuthEvents((event) => {
       if (event.type === 'session-cleared') {
         dropClientAuthState();
+        void resetAnalyticsAfterLogout();
         setState({
           status: 'anonymous',
           user: null,
@@ -141,6 +149,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       await apiRequest('/auth/logout', { method: 'POST', body: {}, csrf: true });
     } finally {
       clearClientAuthState();
+      void resetAnalyticsAfterLogout();
       setState({
         status: 'anonymous',
         user: null,
@@ -153,6 +162,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const logoutAll = useCallback(async () => {
     await apiRequest('/auth/logout-all', { method: 'POST', body: {}, csrf: true });
     clearClientAuthState();
+    void resetAnalyticsAfterLogout();
     setState({
       status: 'anonymous',
       user: null,

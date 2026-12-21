@@ -1,5 +1,4 @@
 import { randomUUID } from 'node:crypto';
-import { rm } from 'node:fs/promises';
 import request from 'supertest';
 import { Test } from '@nestjs/testing';
 import type { NestExpressApplication } from '@nestjs/platform-express';
@@ -10,8 +9,9 @@ import { RateLimitService } from '../src/auth/rate-limit.service.js';
 import { configureApp } from '../src/configure-app.js';
 import { PrismaService } from '../src/database/prisma.service.js';
 import { SearchDictionaryService } from '../src/search/search-dictionary.service.js';
-import { localStorageRoot } from '../src/storage/storage.js';
 import { ORIGIN, publishing } from './support/publishing.js';
+import { resetTestStorage } from './support/test-storage.js';
+import { truncateTables } from './support/truncate.js';
 
 const LONG = 120_000;
 const PUBLIC = '/api/v1/public';
@@ -25,7 +25,7 @@ describe('Search dictionary and demand analytics (M1.5.1)', () => {
   let guest: () => ReturnType<typeof request>;
 
   beforeAll(async () => {
-    await rm(localStorageRoot('test'), { recursive: true, force: true });
+    await resetTestStorage();
     const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
     app = moduleRef.createNestApplication<NestExpressApplication>({ bodyParser: false });
     configureApp(app);
@@ -43,7 +43,8 @@ describe('Search dictionary and demand analytics (M1.5.1)', () => {
   });
 
   beforeEach(async () => {
-    await prisma.client.$executeRawUnsafe(
+    await truncateTables(
+      prisma,
       'TRUNCATE TABLE "search_daily_demand", "search_demand_events", "users", "media_assets", "tags", "categories" CASCADE',
     );
     await prisma.client.topic.deleteMany({ where: { slug: { startsWith: 'e2e-search-' } } });
@@ -169,6 +170,18 @@ describe('Search dictionary and demand analytics (M1.5.1)', () => {
         .expect(202);
       expect(recorded.body.data).toMatchObject({ accepted: true });
 
+      const deniedAfterWithdraw = await guest()
+        .post('/api/v1/analytics/search')
+        .set('Origin', ORIGIN)
+        .set('Cookie', 'wq_ac=denied')
+        .send({
+          eventId: randomUUID(),
+          receipt: (await search('coastal')).meta.searchReceipt,
+          consentGranted: true,
+        })
+        .expect(202);
+      expect(deniedAfterWithdraw.body.data).toMatchObject({ accepted: false, reason: 'consent_required' });
+
       const replay = await guest()
         .post('/api/v1/analytics/search')
         .set('Origin', ORIGIN)
@@ -225,6 +238,12 @@ describe('Search dictionary and demand analytics (M1.5.1)', () => {
       expect(pruned.applied).toBe(true);
       expect(await prisma.client.searchDemandEvent.count()).toBe(0);
       expect(await prisma.client.searchDailyDemand.count()).toBeGreaterThan(0);
+      await prisma.client.searchDailyDemand.updateMany({
+        data: { day: new Date(Date.now() - 91 * 86_400_000) },
+      });
+      const prunedAggregates = await demand.pruneExpiredAggregates(90, true);
+      expect(prunedAggregates.applied).toBe(true);
+      expect(await prisma.client.searchDailyDemand.count()).toBe(0);
     },
     LONG,
   );

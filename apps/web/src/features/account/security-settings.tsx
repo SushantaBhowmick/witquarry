@@ -13,6 +13,7 @@ import { Input } from '@/components/ui/input';
 import { PageHeader } from '@/components/ui/page-header';
 import { PasswordInput } from '@/components/ui/password-input';
 import { NewPasswordField } from '@/features/auth/password-field';
+import { AccountPrivacySettings } from '@/features/analytics/privacy-preferences';
 import { ReadingPreferences } from '@/features/preferences/reading-preferences';
 import { ProfileForm } from './profile-form';
 import { ProfilePhoto } from './profile-photo';
@@ -65,6 +66,7 @@ export function SecuritySettings() {
       <PageHeader title={t('settingsTitle')} />
       <ProfilePhoto />
       <ProfileForm />
+      <AccountPrivacySettings />
       <ReadingPreferences />
       <SectionCard
         title={t('changePassword')}

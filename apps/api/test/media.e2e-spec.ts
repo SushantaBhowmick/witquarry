@@ -1,4 +1,3 @@
-import { rm } from 'node:fs/promises';
 import { TOTP, URI } from 'otpauth';
 import sharp from 'sharp';
 import request from 'supertest';
@@ -12,11 +11,9 @@ import { configureApp } from '../src/configure-app.js';
 import { PrismaService } from '../src/database/prisma.service.js';
 import { findOrphans, releaseAsset } from '../src/media/media-lifecycle.js';
 import { OBJECT_STORAGE } from '../src/storage/storage.module.js';
-import {
-  localStorageRoot,
-  StorageUnavailableError,
-  type ObjectStorage,
-} from '../src/storage/storage.js';
+import { StorageUnavailableError, type ObjectStorage } from '../src/storage/storage.js';
+import { resetTestStorage } from './support/test-storage.js';
+import { truncateTables } from './support/truncate.js';
 
 const ORIGIN = 'http://localhost:3000';
 const PASSWORD = 'Correct-horse1!';
@@ -31,7 +28,7 @@ describe('Media, profile photos and taxonomy', () => {
   let png: Buffer;
 
   beforeAll(async () => {
-    await rm(localStorageRoot('test'), { recursive: true, force: true });
+    await resetTestStorage();
     const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
     app = moduleRef.createNestApplication<NestExpressApplication>({ bodyParser: false });
     configureApp(app);
@@ -47,7 +44,7 @@ describe('Media, profile photos and taxonomy', () => {
   });
 
   beforeEach(async () => {
-    await prisma.client.$executeRawUnsafe('TRUNCATE TABLE "users", "media_assets", "tags" CASCADE');
+    await truncateTables(prisma, 'TRUNCATE TABLE "users", "media_assets", "tags" CASCADE');
     mailer.captured.length = 0;
     app.get(RateLimitService).reset();
     vi.restoreAllMocks();
