@@ -22,6 +22,29 @@ export function buildSearchTarget(
   return Object.keys(query).length > 0 ? { pathname: '/search', query } : { pathname: '/search' };
 }
 
+const SEARCH_INTENT_KEY = 'wq_search_intent';
+
+export function markSearchIntent(query: string): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.sessionStorage.setItem(SEARCH_INTENT_KEY, query);
+  } catch {
+    // Ignore storage access errors; search itself still works.
+  }
+}
+
+export function consumeSearchIntent(query: string): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    const pending = window.sessionStorage.getItem(SEARCH_INTENT_KEY);
+    if (pending !== query) return false;
+    window.sessionStorage.removeItem(SEARCH_INTENT_KEY);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function shouldSkipSearchSubmit(params: {
   nextQuery: string;
   activeQuery: string;

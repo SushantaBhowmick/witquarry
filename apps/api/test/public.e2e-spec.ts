@@ -11,6 +11,7 @@ import { RateLimitService } from '../src/auth/rate-limit.service.js';
 import { CREATOR_TERMS_VERSION } from '../src/authors/terms.js';
 import { configureApp } from '../src/configure-app.js';
 import { PrismaService } from '../src/database/prisma.service.js';
+import { SearchDictionaryService } from '../src/search/search-dictionary.service.js';
 import { localStorageRoot } from '../src/storage/storage.js';
 
 const ORIGIN = 'http://localhost:3000';
@@ -56,6 +57,8 @@ describe('Public content platform', () => {
   beforeEach(async () => {
     await prisma.client.$executeRawUnsafe('TRUNCATE TABLE "users", "media_assets", "tags", "categories" CASCADE');
     await prisma.client.topic.deleteMany({ where: { slug: { startsWith: 'e2e-public-' } } });
+    await prisma.client.searchAlias.deleteMany();
+    await app.get(SearchDictionaryService).seedMissingAliases();
     mailer.captured.length = 0;
     app.get(RateLimitService).reset();
   });

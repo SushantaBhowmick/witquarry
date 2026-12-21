@@ -21,6 +21,7 @@ export const PERMISSIONS = [
   { key: 'media.upload.own', description: 'Upload the user own media' },
   { key: 'analytics.read.own', description: 'Read the user own analytics' },
   { key: 'analytics.read.aggregate', description: 'Read aggregate analytics' },
+  { key: 'search.dictionary.manage', description: 'Manage the search alias dictionary' },
   { key: 'ai.generate', description: 'Generate internal AI proposals' },
   { key: 'ai.config.manage', description: 'Manage AI configuration' },
   { key: 'social.account.manage', description: 'Manage official social accounts' },

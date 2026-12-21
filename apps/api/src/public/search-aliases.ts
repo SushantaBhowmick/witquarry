@@ -1,34 +1,30 @@
 /**
- * Centralized, bidirectional search alias configuration for common technical acronyms
- * and abbreviations. Each group lists equivalent canonical forms (singular and plural
- * where appropriate). Expansion is case-insensitive and strictly bounded to token/phrase
- * boundaries so substrings inside unrelated words (e.g. "mail" -> "ai") are never touched.
+ * Bidirectional search alias expansion. Equivalent terms come from the active
+ * dictionary rows supplied by the caller; this module never reads a hardcoded
+ * runtime dictionary.
  */
-export interface SearchAliasGroup {
-  readonly canonical: string;
-  readonly aliases: readonly string[];
+export const MAX_EXPANDED_QUERIES = 6;
+export const SEARCH_ALIAS_MIN_LENGTH = 2;
+export const SEARCH_ALIAS_MAX_LENGTH = 80;
+const ALIAS_CHARSET = /^[\p{L}\p{N}][\p{L}\p{N} +#.\-/]*$/u;
+
+export type SearchAliasTerm = {
+  alias: string;
+  canonicalTerm: string;
+};
+
+export function normalizeAliasTerm(value: string): string {
+  return value.normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase();
 }
 
-export const SEARCH_ALIAS_GROUPS: readonly SearchAliasGroup[] = [
-  { canonical: 'llm', aliases: ['llms', 'large language model', 'large language models'] },
-  { canonical: 'ai', aliases: ['artificial intelligence'] },
-  { canonical: 'ml', aliases: ['machine learning'] },
-  { canonical: 'nlp', aliases: ['natural language processing'] },
-  { canonical: 'js', aliases: ['javascript'] },
-  { canonical: 'ts', aliases: ['typescript'] },
-  { canonical: 'db', aliases: ['dbs', 'database', 'databases'] },
-  { canonical: 'sql', aliases: ['structured query language'] },
-  { canonical: 'seo', aliases: ['search engine optimization'] },
-  { canonical: 'ui', aliases: ['user interface', 'user interfaces'] },
-  { canonical: 'ux', aliases: ['user experience'] },
-  {
-    canonical: 'api',
-    aliases: ['apis', 'application programming interface', 'application programming interfaces'],
-  },
-  { canonical: 'jwst', aliases: ['james webb space telescope'] },
-];
-
-const MAX_EXPANDED_QUERIES = 6;
+export function isValidAliasTerm(value: string): boolean {
+  const trimmed = value.normalize('NFKC').trim().replace(/\s+/g, ' ');
+  return (
+    trimmed.length >= SEARCH_ALIAS_MIN_LENGTH &&
+    trimmed.length <= SEARCH_ALIAS_MAX_LENGTH &&
+    ALIAS_CHARSET.test(trimmed)
+  );
+}
 
 interface AliasEntry {
   term: string;
@@ -40,37 +36,99 @@ function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
-function buildEntries(): AliasEntry[] {
+function addEdge(graph: Map<string, Set<string>>, left: string, right: string): void {
+  const a = graph.get(left) ?? new Set<string>();
+  a.add(right);
+  graph.set(left, a);
+  const b = graph.get(right) ?? new Set<string>();
+  b.add(left);
+  graph.set(right, b);
+}
+
+function componentOf(graph: Map<string, Set<string>>, start: string): Set<string> {
+  const seen = new Set<string>();
+  const stack = [start];
+  while (stack.length > 0) {
+    const term = stack.pop()!;
+    if (seen.has(term)) continue;
+    seen.add(term);
+    for (const next of graph.get(term) ?? []) {
+      if (!seen.has(next)) stack.push(next);
+    }
+  }
+  return seen;
+}
+
+/** Connected equivalent-term groups from active alias pairs. */
+export function aliasGroupsFromRows(rows: readonly SearchAliasTerm[]): string[][] {
+  const graph = new Map<string, Set<string>>();
+  for (const row of rows) {
+    const alias = normalizeAliasTerm(row.alias);
+    const canonical = normalizeAliasTerm(row.canonicalTerm);
+    if (!alias || !canonical || alias === canonical) continue;
+    addEdge(graph, alias, canonical);
+  }
+
+  const groups: string[][] = [];
+  const visited = new Set<string>();
+  for (const term of graph.keys()) {
+    if (visited.has(term)) continue;
+    const group = [...componentOf(graph, term)].sort((a, b) => b.length - a.length || a.localeCompare(b));
+    for (const item of group) visited.add(item);
+    groups.push(group);
+  }
+  return groups;
+}
+
+export function aliasGraph(rows: readonly SearchAliasTerm[]): Map<string, Set<string>> {
+  const graph = new Map<string, Set<string>>();
+  for (const row of rows) {
+    const alias = normalizeAliasTerm(row.alias);
+    const canonical = normalizeAliasTerm(row.canonicalTerm);
+    if (!alias || !canonical || alias === canonical) continue;
+    addEdge(graph, alias, canonical);
+  }
+  return graph;
+}
+
+export function termsShareComponent(
+  rows: readonly SearchAliasTerm[],
+  left: string,
+  right: string,
+): boolean {
+  const graph = aliasGraph(rows);
+  const a = normalizeAliasTerm(left);
+  const b = normalizeAliasTerm(right);
+  if (!graph.has(a) || !graph.has(b)) return false;
+  return componentOf(graph, a).has(b);
+}
+
+function buildEntries(rows: readonly SearchAliasTerm[]): AliasEntry[] {
   const entries: AliasEntry[] = [];
-  for (const group of SEARCH_ALIAS_GROUPS) {
-    const allTerms = [group.canonical, ...group.aliases];
-    for (const term of allTerms) {
-      const equivalents = allTerms.filter((candidate) => candidate !== term);
+  for (const group of aliasGroupsFromRows(rows)) {
+    for (const term of group) {
+      const equivalents = group.filter((candidate) => candidate !== term);
       const pattern = new RegExp(`(?<![\\p{L}\\p{N}])${escapeRegExp(term)}(?![\\p{L}\\p{N}])`, 'giu');
       entries.push({ term, pattern, equivalents });
     }
   }
-  // Match longer multi-word phrases before shorter single tokens so phrase equivalence wins.
   return entries.sort((a, b) => b.term.length - a.term.length);
 }
 
-const ALIAS_ENTRIES = buildEntries();
-
 /**
  * Returns bounded equivalent queries for recognized acronyms/phrases in `query`.
- * The original query is NOT included in the returned array; callers always evaluate
- * the original query first and use these expansions as secondary matches.
+ * The original query is not included; callers always evaluate it first.
  */
-export function expandSearchAliases(query: string): string[] {
+export function expandSearchAliases(query: string, rows: readonly SearchAliasTerm[]): string[] {
   const normalized = query.trim();
-  if (!normalized) {
+  if (!normalized || rows.length === 0) {
     return [];
   }
   const lowerOriginal = normalized.toLowerCase();
   const seen = new Set<string>([lowerOriginal]);
   const expansions: string[] = [];
 
-  for (const entry of ALIAS_ENTRIES) {
+  for (const entry of buildEntries(rows)) {
     entry.pattern.lastIndex = 0;
     if (!entry.pattern.test(normalized)) {
       continue;

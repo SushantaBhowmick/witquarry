@@ -17,6 +17,7 @@ import { EngagementModule } from './engagement/engagement.module.js';
 import { MediaModule } from './media/media.module.js';
 import { ProfilesModule } from './profiles.module.js';
 import { PublicModule } from './public/public.module.js';
+import { SearchModule } from './search/search.module.js';
 import { TaxonomyModule } from './taxonomy/taxonomy.module.js';
 
 @Module({
@@ -35,6 +36,7 @@ import { TaxonomyModule } from './taxonomy/taxonomy.module.js';
     CommentsModule,
     DiscoveryModule,
     AnalyticsModule,
+    SearchModule,
   ],
   providers: [
     {

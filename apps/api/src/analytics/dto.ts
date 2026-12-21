@@ -73,6 +73,19 @@ export class UpdateAnalyticsPreferenceDto {
   analyticsEnabled!: boolean;
 }
 
+export class IngestSearchDemandDto {
+  @IsUUID()
+  eventId!: string;
+
+  @IsString()
+  @MaxLength(800)
+  receipt!: string;
+
+  @IsOptional()
+  @IsBoolean()
+  consentGranted?: boolean;
+}
+
 export class AnalyticsRangeQueryDto {
   @IsOptional()
   @IsIn(['today', '7d', '30d', 'month', 'quarter', 'year', 'custom'])

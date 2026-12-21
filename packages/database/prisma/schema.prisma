@@ -1098,3 +1098,51 @@ model AnalyticsDailyArticle {
   @@index([articleId, date])
   @@map("analytics_daily_article")
 }
+
+/// Administrator-managed equivalent search terms. Runtime search reads only active rows.
+model SearchAlias {
+  id                       String   @id @default(uuid()) @db.Uuid
+  /// Stable key for the original seeded pair. Admin-created rows leave this null.
+  seedKey                  String?  @unique @db.VarChar(80)
+  alias                    String   @db.VarChar(80)
+  canonicalTerm            String   @db.VarChar(80)
+  normalizedAlias          String   @db.VarChar(80)
+  normalizedCanonicalTerm  String   @db.VarChar(80)
+  locale                   String   @default("en") @db.VarChar(16)
+  isActive                 Boolean  @default(true)
+  createdAt                DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt                DateTime @updatedAt @db.Timestamptz(3)
+
+  @@unique([locale, normalizedAlias, normalizedCanonicalTerm])
+  @@index([locale, isActive, normalizedAlias])
+  @@index([locale, isActive, normalizedCanonicalTerm])
+  @@index([isActive, updatedAt])
+  @@map("search_aliases")
+}
+
+/// Daily aggregate search demand. Stores a privacy-filtered term, never a reader identity.
+model SearchDailyDemand {
+  day             DateTime @db.Date
+  locale          String   @db.VarChar(16)
+  normalizedTerm  String   @db.VarChar(100)
+  searchCount     Int      @default(0)
+  resultCount     Int      @default(0)
+  zeroResultCount Int      @default(0)
+  updatedAt       DateTime @updatedAt @db.Timestamptz(3)
+
+  @@id([day, locale, normalizedTerm])
+  @@index([day, locale, searchCount])
+  @@index([day, locale, zeroResultCount])
+  @@map("search_daily_demand")
+}
+
+/// Short-lived idempotency keys for search-demand receipts. Contains no search terms.
+model SearchDemandEvent {
+  id           String   @id @default(uuid()) @db.Uuid
+  eventId      String   @unique @db.VarChar(64)
+  receiptNonce String   @unique @db.VarChar(64)
+  createdAt    DateTime @default(now()) @db.Timestamptz(3)
+
+  @@index([createdAt])
+  @@map("search_demand_events")
+}

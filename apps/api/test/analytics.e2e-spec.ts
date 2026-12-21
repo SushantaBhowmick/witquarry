@@ -40,7 +40,7 @@ describe('First-party analytics & author/admin dashboards (M1.4.4)', () => {
 
   beforeEach(async () => {
     await prisma.client.$executeRawUnsafe(
-      'TRUNCATE TABLE "analytics_events", "analytics_sessions", "analytics_daily_platform", "analytics_daily_article", "users", "media_assets", "tags", "categories" CASCADE',
+      'TRUNCATE TABLE "analytics_events", "analytics_sessions", "analytics_daily_platform", "analytics_daily_article", "search_daily_demand", "search_demand_events", "users", "media_assets", "tags", "categories" CASCADE',
     );
     await prisma.client.topic.deleteMany({ where: { slug: { startsWith: 'e2e-an-' } } });
     app.get(MailerService).captured.length = 0;

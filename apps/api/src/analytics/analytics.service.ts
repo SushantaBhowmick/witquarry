@@ -24,6 +24,7 @@ import {
   type DateRangePreset,
 } from './analytics-utils.js';
 import type { IngestAnalyticsEventDto } from './dto.js';
+import { SearchDemandService } from './search-demand.service.js';
 
 export type IngestContext = {
   visitorId?: string;
@@ -52,7 +53,10 @@ function isUniqueViolation(err: unknown): boolean {
 
 @Injectable()
 export class AnalyticsService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly demand: SearchDemandService,
+  ) {}
 
   async getPreference(userId: string): Promise<{ analyticsEnabled: boolean }> {
     const pref = await this.prisma.client.readerPreference.findUnique({
@@ -334,32 +338,37 @@ export class AnalyticsService {
       this.prisma.client.user.count({ where: { status: 'ACTIVE' } }),
       this.prisma.client.articleLocale.count({ where: LIVE_ARTICLE }),
       this.prisma.client.authorProfile.count({ where: { status: 'ACTIVE' } }),
-      this.prisma.client.user.findMany({
-        where: { createdAt: { gte: range.from, lt: range.toExclusive } },
-        select: { createdAt: true },
-      }),
+      this.prisma.client.$queryRaw<Array<{ day: Date; count: number }>>`
+        SELECT (("createdAt" AT TIME ZONE 'UTC')::date) AS day, count(*)::int AS count
+        FROM users
+        WHERE "createdAt" >= ${range.from} AND "createdAt" < ${range.toExclusive}
+        GROUP BY 1
+      `,
     ]);
 
     let uniqueVisitors: number | null = null;
     let returningVisitors: number | null = null;
 
     if (withinRawWindow) {
-      const distinctInPeriod = await this.prisma.client.analyticsEvent.groupBy({
-        by: ['visitorId'],
-        where: { eventDate: { gte: range.from, lte: range.to } },
-      });
-      uniqueVisitors = distinctInPeriod.length;
+      const [uniqueRow] = await this.prisma.client.$queryRaw<Array<{ count: number }>>`
+        SELECT count(DISTINCT "visitorId")::int AS count
+        FROM analytics_events
+        WHERE "eventDate" >= ${range.from} AND "eventDate" <= ${range.to}
+      `;
+      uniqueVisitors = uniqueRow?.count ?? 0;
 
       if (uniqueVisitors > 0) {
-        const visitorIds = distinctInPeriod.map((r) => r.visitorId);
-        const priorVisitors = await this.prisma.client.analyticsEvent.groupBy({
-          by: ['visitorId'],
-          where: {
-            visitorId: { in: visitorIds },
-            eventDate: { lt: range.from },
-          },
-        });
-        returningVisitors = priorVisitors.length;
+        const [returningRow] = await this.prisma.client.$queryRaw<Array<{ count: number }>>`
+          SELECT count(DISTINCT current."visitorId")::int AS count
+          FROM analytics_events current
+          WHERE current."eventDate" >= ${range.from} AND current."eventDate" <= ${range.to}
+            AND EXISTS (
+              SELECT 1 FROM analytics_events prior
+              WHERE prior."visitorId" = current."visitorId"
+                AND prior."eventDate" < ${range.from}
+            )
+        `;
+        returningVisitors = returningRow?.count ?? 0;
       } else {
         returningVisitors = 0;
       }
@@ -422,9 +431,9 @@ export class AnalyticsService {
     }
 
     for (const reg of registrationRows) {
-      const key = bucketKeyForUtcDate(toUtcDateOnly(reg.createdAt), groupBy);
+      const key = bucketKeyForUtcDate(toUtcDateOnly(new Date(reg.day)), groupBy);
       const b = buckets.get(key);
-      if (b) b.registrations += 1;
+      if (b) b.registrations += reg.count;
     }
 
     return {
@@ -466,15 +475,30 @@ export class AnalyticsService {
     pageSize = 20,
   ) {
     const range = resolveUtcDateRange(preset, fromStr, toStr);
-    const grouped = await this.prisma.client.analyticsDailyArticle.groupBy({
-      by: ['articleId'],
-      where: { date: { gte: range.from, lte: range.to } },
-      _sum: { articleViews: true, qualifiedReads: true },
-      orderBy: [{ _sum: { qualifiedReads: 'desc' } }, { _sum: { articleViews: 'desc' } }],
-    });
+    const offset = (page - 1) * pageSize;
+    const [countRows, grouped] = await Promise.all([
+      this.prisma.client.$queryRaw<Array<{ total: number }>>`
+        SELECT count(*)::int AS total FROM (
+          SELECT "articleId"
+          FROM analytics_daily_article
+          WHERE date >= ${range.from} AND date <= ${range.to}
+          GROUP BY "articleId"
+        ) counted
+      `,
+      this.prisma.client.$queryRaw<Array<{ articleId: string; articleViews: number; qualifiedReads: number }>>`
+        SELECT "articleId",
+               COALESCE(SUM("articleViews"), 0)::int AS "articleViews",
+               COALESCE(SUM("qualifiedReads"), 0)::int AS "qualifiedReads"
+        FROM analytics_daily_article
+        WHERE date >= ${range.from} AND date <= ${range.to}
+        GROUP BY "articleId"
+        ORDER BY "qualifiedReads" DESC, "articleViews" DESC, "articleId" DESC
+        LIMIT ${pageSize} OFFSET ${offset}
+      `,
+    ]);
 
-    const total = grouped.length;
-    const slice = grouped.slice((page - 1) * pageSize, page * pageSize);
+    const total = countRows[0]?.total ?? 0;
+    const slice = grouped;
     const articleIds = slice.map((r) => r.articleId);
 
     const [locales, reactionGroups] = await Promise.all([
@@ -531,8 +555,8 @@ export class AnalyticsService {
           loc?.publishedRevision?.category?.slug ??
           null,
         authorName: loc?.article.author.displayName ?? 'Unknown',
-        articleViews: row._sum.articleViews ?? 0,
-        qualifiedReads: row._sum.qualifiedReads ?? 0,
+        articleViews: row.articleViews,
+        qualifiedReads: row.qualifiedReads,
         lifetimeLikes: likesMap.get(row.articleId) ?? 0,
         lifetimeDislikes: dislikesMap.get(row.articleId) ?? 0,
       };
@@ -555,90 +579,85 @@ export class AnalyticsService {
     pageSize = 20,
   ) {
     const range = resolveUtcDateRange(preset, fromStr, toStr);
-    const authors = await this.prisma.client.authorProfile.findMany({
-      where: { status: { in: ['ACTIVE', 'DRAFT_ONLY'] } },
-      select: {
-        id: true,
-        displayName: true,
-        username: true,
-        status: true,
-        articles: {
-          select: {
-            id: true,
-            locales: {
-              where: LIVE_ARTICLE,
-              select: { id: true },
-            },
-          },
-        },
-        _count: { select: { followers: true } },
-      },
-      orderBy: { createdAt: 'desc' },
-    });
-
-    const allArticleIds = authors.flatMap((a) => a.articles.map((art) => art.id));
-    const [dailyArticleRows, reactionGroups] = await Promise.all([
-      allArticleIds.length > 0
-        ? this.prisma.client.analyticsDailyArticle.groupBy({
-            by: ['articleId'],
-            where: {
-              articleId: { in: allArticleIds },
-              date: { gte: range.from, lte: range.to },
-            },
-            _sum: { articleViews: true, qualifiedReads: true },
-          })
-        : [],
-      allArticleIds.length > 0
-        ? this.prisma.client.articleReaction.groupBy({
-            by: ['articleId', 'type'],
-            where: { articleId: { in: allArticleIds }, user: { status: 'ACTIVE' } },
-            _count: { _all: true },
-          })
-        : [],
+    const offset = (page - 1) * pageSize;
+    const [countRows, rows] = await Promise.all([
+      this.prisma.client.authorProfile.count({
+        where: { status: { in: ['ACTIVE', 'DRAFT_ONLY'] } },
+      }),
+      this.prisma.client.$queryRaw<
+        Array<{
+          authorId: string;
+          displayName: string;
+          username: string;
+          status: string;
+          publishedArticles: number;
+          articleViews: number;
+          qualifiedReads: number;
+          lifetimeLikes: number;
+          followers: number;
+        }>
+      >`
+        WITH eligible AS (
+          SELECT id, "displayName", username, status
+          FROM author_profiles
+          WHERE status IN ('ACTIVE', 'DRAFT_ONLY')
+        ), published AS (
+          SELECT a."authorId" AS "authorId", count(*)::int AS "publishedArticles"
+          FROM article_locales l
+          JOIN articles a ON a.id = l."articleId"
+          JOIN author_profiles p ON p.id = a."authorId"
+          JOIN users u ON u.id = p."userId"
+          WHERE l."publishedRevisionId" IS NOT NULL
+            AND l.slug IS NOT NULL
+            AND l."firstPublishedAt" IS NOT NULL
+            AND l."publishedAt" IS NOT NULL
+            AND a."archivedAt" IS NULL
+            AND p.status = 'ACTIVE'
+            AND u.status = 'ACTIVE'
+          GROUP BY a."authorId"
+        ), metrics AS (
+          SELECT a."authorId" AS "authorId",
+                 COALESCE(SUM(d."articleViews"), 0)::int AS "articleViews",
+                 COALESCE(SUM(d."qualifiedReads"), 0)::int AS "qualifiedReads"
+          FROM articles a
+          LEFT JOIN analytics_daily_article d
+            ON d."articleId" = a.id
+           AND d.date >= ${range.from}
+           AND d.date <= ${range.to}
+          GROUP BY a."authorId"
+        ), likes AS (
+          SELECT a."authorId" AS "authorId", count(*)::int AS "lifetimeLikes"
+          FROM article_reactions r
+          JOIN articles a ON a.id = r."articleId"
+          JOIN users ru ON ru.id = r."userId"
+          WHERE r.type = 'LIKE' AND ru.status = 'ACTIVE'
+          GROUP BY a."authorId"
+        ), follows AS (
+          SELECT "authorId", count(*)::int AS followers
+          FROM author_follows
+          GROUP BY "authorId"
+        )
+        SELECT e.id AS "authorId",
+               e."displayName",
+               e.username,
+               e.status::text AS status,
+               COALESCE(p."publishedArticles", 0)::int AS "publishedArticles",
+               COALESCE(m."articleViews", 0)::int AS "articleViews",
+               COALESCE(m."qualifiedReads", 0)::int AS "qualifiedReads",
+               COALESCE(l."lifetimeLikes", 0)::int AS "lifetimeLikes",
+               COALESCE(f.followers, 0)::int AS followers
+        FROM eligible e
+        LEFT JOIN published p ON p."authorId" = e.id
+        LEFT JOIN metrics m ON m."authorId" = e.id
+        LEFT JOIN likes l ON l."authorId" = e.id
+        LEFT JOIN follows f ON f."authorId" = e.id
+        ORDER BY "qualifiedReads" DESC, "articleViews" DESC, e.id DESC
+        LIMIT ${pageSize} OFFSET ${offset}
+      `,
     ]);
 
-    const articleMetrics = new Map(
-      dailyArticleRows.map((r) => [
-        r.articleId,
-        { views: r._sum.articleViews ?? 0, reads: r._sum.qualifiedReads ?? 0 },
-      ]),
-    );
-    const likesByArticle = new Map<string, number>();
-    for (const r of reactionGroups) {
-      if (r.type === 'LIKE') likesByArticle.set(r.articleId, r._count._all);
-    }
-
-    const mapped = authors
-      .map((author) => {
-        let articleViews = 0;
-        let qualifiedReads = 0;
-        let lifetimeLikes = 0;
-        let publishedArticles = 0;
-        for (const art of author.articles) {
-          if (art.locales.length > 0) publishedArticles += 1;
-          const m = articleMetrics.get(art.id);
-          if (m) {
-            articleViews += m.views;
-            qualifiedReads += m.reads;
-          }
-          lifetimeLikes += likesByArticle.get(art.id) ?? 0;
-        }
-        return {
-          authorId: author.id,
-          displayName: author.displayName,
-          username: author.username,
-          status: String(author.status),
-          publishedArticles,
-          articleViews,
-          qualifiedReads,
-          lifetimeLikes,
-          followers: author._count.followers,
-        };
-      })
-      .sort((a, b) => b.qualifiedReads - a.qualifiedReads || b.articleViews - a.articleViews);
-
-    const total = mapped.length;
-    const items = mapped.slice((page - 1) * pageSize, page * pageSize);
+    const total = countRows;
+    const items = rows;
 
     return {
       range: { from: formatUtcDate(range.from), to: formatUtcDate(range.to), timezone: 'UTC' as const },
@@ -727,39 +746,51 @@ export class AnalyticsService {
     }
 
     const range = resolveUtcDateRange(preset, fromStr, toStr);
-    const articles = await this.prisma.client.article.findMany({
-      where: { authorId: author.id },
-      select: {
-        id: true,
-        locales: { where: LIVE_ARTICLE, select: { id: true } },
-      },
-    });
-    const articleIds = articles.map((a) => a.id);
-    const publishedArticles = articles.filter((a) => a.locales.length > 0).length;
-
-    const [dailyRows, reactionGroups, commentCount] = await Promise.all([
-      articleIds.length > 0
-        ? this.prisma.client.analyticsDailyArticle.findMany({
-            where: {
-              articleId: { in: articleIds },
-              date: { gte: range.from, lte: range.to },
-            },
-            orderBy: { date: 'asc' },
-          })
-        : [],
-      articleIds.length > 0
-        ? this.prisma.client.articleReaction.groupBy({
-            by: ['type'],
-            where: { articleId: { in: articleIds }, user: { status: 'ACTIVE' } },
-            _count: { _all: true },
-          })
-        : [],
-      articleIds.length > 0
-        ? this.prisma.client.comment.count({
-            where: { articleId: { in: articleIds }, status: 'VISIBLE' },
-          })
-        : 0,
+    const [publishedRows, dailyRows, reactionRows, commentRows] = await Promise.all([
+      this.prisma.client.$queryRaw<Array<{ count: number }>>`
+        SELECT count(*)::int AS count
+        FROM article_locales l
+        JOIN articles a ON a.id = l."articleId"
+        JOIN author_profiles p ON p.id = a."authorId"
+        JOIN users u ON u.id = p."userId"
+        WHERE a."authorId" = ${author.id}::uuid
+          AND l."publishedRevisionId" IS NOT NULL
+          AND l.slug IS NOT NULL
+          AND l."firstPublishedAt" IS NOT NULL
+          AND l."publishedAt" IS NOT NULL
+          AND a."archivedAt" IS NULL
+          AND p.status = 'ACTIVE'
+          AND u.status = 'ACTIVE'
+      `,
+      this.prisma.client.$queryRaw<Array<{ date: Date; articleViews: number; qualifiedReads: number }>>`
+        SELECT d.date,
+               COALESCE(SUM(d."articleViews"), 0)::int AS "articleViews",
+               COALESCE(SUM(d."qualifiedReads"), 0)::int AS "qualifiedReads"
+        FROM analytics_daily_article d
+        JOIN articles a ON a.id = d."articleId"
+        WHERE a."authorId" = ${author.id}::uuid
+          AND d.date >= ${range.from}
+          AND d.date <= ${range.to}
+        GROUP BY d.date
+        ORDER BY d.date ASC
+      `,
+      this.prisma.client.$queryRaw<Array<{ type: string; count: number }>>`
+        SELECT r.type::text AS type, count(*)::int AS count
+        FROM article_reactions r
+        JOIN articles a ON a.id = r."articleId"
+        JOIN users ru ON ru.id = r."userId"
+        WHERE a."authorId" = ${author.id}::uuid AND ru.status = 'ACTIVE'
+        GROUP BY r.type
+      `,
+      this.prisma.client.$queryRaw<Array<{ count: number }>>`
+        SELECT count(*)::int AS count
+        FROM comments c
+        JOIN articles a ON a.id = c."articleId"
+        WHERE a."authorId" = ${author.id}::uuid AND c.status = 'VISIBLE'
+      `,
     ]);
+    const publishedArticles = publishedRows[0]?.count ?? 0;
+    const commentCount = commentRows[0]?.count ?? 0;
 
     let articleViews = 0;
     let qualifiedReads = 0;
@@ -791,9 +822,9 @@ export class AnalyticsService {
 
     let lifetimeLikes = 0;
     let lifetimeDislikes = 0;
-    for (const r of reactionGroups) {
-      if (r.type === 'LIKE') lifetimeLikes = r._count._all;
-      if (r.type === 'DISLIKE') lifetimeDislikes = r._count._all;
+    for (const r of reactionRows) {
+      if (r.type === 'LIKE') lifetimeLikes = r.count;
+      if (r.type === 'DISLIKE') lifetimeDislikes = r.count;
     }
 
     return {
@@ -836,81 +867,92 @@ export class AnalyticsService {
     }
 
     const range = resolveUtcDateRange(preset, fromStr, toStr);
-    const locales = await this.prisma.client.articleLocale.findMany({
-      where: {
-        ...LIVE_ARTICLE,
-        article: { authorId: author.id },
-      },
-      select: {
-        articleId: true,
-        slug: true,
-        firstPublishedAt: true,
-        publishedRevision: { select: { title: true } },
-      },
-      orderBy: { firstPublishedAt: 'desc' },
-    });
-
-    const articleIds = locales.map((l) => l.articleId);
-    const [dailyRows, reactionGroups, commentGroups] = await Promise.all([
-      articleIds.length > 0
-        ? this.prisma.client.analyticsDailyArticle.groupBy({
-            by: ['articleId'],
-            where: {
-              articleId: { in: articleIds },
-              date: { gte: range.from, lte: range.to },
-            },
-            _sum: { articleViews: true, qualifiedReads: true },
-          })
-        : [],
-      articleIds.length > 0
-        ? this.prisma.client.articleReaction.groupBy({
-            by: ['articleId', 'type'],
-            where: { articleId: { in: articleIds }, user: { status: 'ACTIVE' } },
-            _count: { _all: true },
-          })
-        : [],
-      articleIds.length > 0
-        ? this.prisma.client.comment.groupBy({
-            by: ['articleId'],
-            where: { articleId: { in: articleIds }, status: 'VISIBLE' },
-            _count: { _all: true },
-          })
-        : [],
+    const offset = (page - 1) * pageSize;
+    const [countRows, items] = await Promise.all([
+      this.prisma.client.$queryRaw<Array<{ total: number }>>`
+        SELECT count(*)::int AS total
+        FROM article_locales l
+        JOIN articles a ON a.id = l."articleId"
+        JOIN author_profiles p ON p.id = a."authorId"
+        JOIN users u ON u.id = p."userId"
+        WHERE a."authorId" = ${author.id}::uuid
+          AND l."publishedRevisionId" IS NOT NULL
+          AND l.slug IS NOT NULL
+          AND l."firstPublishedAt" IS NOT NULL
+          AND l."publishedAt" IS NOT NULL
+          AND a."archivedAt" IS NULL
+          AND p.status = 'ACTIVE'
+          AND u.status = 'ACTIVE'
+      `,
+      this.prisma.client.$queryRaw<
+        Array<{
+          articleId: string;
+          slug: string;
+          title: string;
+          firstPublishedAt: Date | null;
+          articleViews: number;
+          qualifiedReads: number;
+          lifetimeLikes: number;
+          lifetimeDislikes: number;
+          lifetimeComments: number;
+        }>
+      >`
+        SELECT l."articleId" AS "articleId",
+               l.slug,
+               COALESCE(r.title, l.slug) AS title,
+               l."firstPublishedAt" AS "firstPublishedAt",
+               COALESCE(m.views, 0)::int AS "articleViews",
+               COALESCE(m.reads, 0)::int AS "qualifiedReads",
+               COALESCE(likes.likes, 0)::int AS "lifetimeLikes",
+               COALESCE(dislikes.dislikes, 0)::int AS "lifetimeDislikes",
+               COALESCE(comments.comments, 0)::int AS "lifetimeComments"
+        FROM article_locales l
+        JOIN articles a ON a.id = l."articleId"
+        JOIN author_profiles p ON p.id = a."authorId"
+        JOIN users u ON u.id = p."userId"
+        JOIN article_revisions r ON r.id = l."publishedRevisionId"
+        LEFT JOIN (
+          SELECT "articleId",
+                 COALESCE(SUM("articleViews"), 0)::int AS views,
+                 COALESCE(SUM("qualifiedReads"), 0)::int AS reads
+          FROM analytics_daily_article
+          WHERE date >= ${range.from} AND date <= ${range.to}
+          GROUP BY "articleId"
+        ) m ON m."articleId" = l."articleId"
+        LEFT JOIN (
+          SELECT rx."articleId" AS "articleId", count(*)::int AS likes
+          FROM article_reactions rx
+          JOIN users ru ON ru.id = rx."userId"
+          WHERE rx.type = 'LIKE' AND ru.status = 'ACTIVE'
+          GROUP BY rx."articleId"
+        ) likes ON likes."articleId" = l."articleId"
+        LEFT JOIN (
+          SELECT rx."articleId" AS "articleId", count(*)::int AS dislikes
+          FROM article_reactions rx
+          JOIN users ru ON ru.id = rx."userId"
+          WHERE rx.type = 'DISLIKE' AND ru.status = 'ACTIVE'
+          GROUP BY rx."articleId"
+        ) dislikes ON dislikes."articleId" = l."articleId"
+        LEFT JOIN (
+          SELECT "articleId", count(*)::int AS comments
+          FROM comments
+          WHERE status = 'VISIBLE'
+          GROUP BY "articleId"
+        ) comments ON comments."articleId" = l."articleId"
+        WHERE a."authorId" = ${author.id}::uuid
+          AND l."publishedRevisionId" IS NOT NULL
+          AND l.slug IS NOT NULL
+          AND l."firstPublishedAt" IS NOT NULL
+          AND l."publishedAt" IS NOT NULL
+          AND a."archivedAt" IS NULL
+          AND p.status = 'ACTIVE'
+          AND u.status = 'ACTIVE'
+        ORDER BY "qualifiedReads" DESC, "articleViews" DESC, l."articleId" DESC
+        LIMIT ${pageSize} OFFSET ${offset}
+      `,
     ]);
 
-    const metricMap = new Map(
-      dailyRows.map((r) => [
-        r.articleId,
-        { views: r._sum.articleViews ?? 0, reads: r._sum.qualifiedReads ?? 0 },
-      ]),
-    );
-    const likesMap = new Map<string, number>();
-    const dislikesMap = new Map<string, number>();
-    for (const r of reactionGroups) {
-      if (r.type === 'LIKE') likesMap.set(r.articleId, r._count._all);
-      if (r.type === 'DISLIKE') dislikesMap.set(r.articleId, r._count._all);
-    }
-    const commentsMap = new Map(commentGroups.map((c) => [c.articleId, c._count._all]));
-
-    const mapped = locales
-      .map((l) => {
-        const m = metricMap.get(l.articleId);
-        return {
-          articleId: l.articleId,
-          slug: l.slug!,
-          title: l.publishedRevision?.title ?? l.slug!,
-          firstPublishedAt: l.firstPublishedAt,
-          articleViews: m?.views ?? 0,
-          qualifiedReads: m?.reads ?? 0,
-          lifetimeLikes: likesMap.get(l.articleId) ?? 0,
-          lifetimeDislikes: dislikesMap.get(l.articleId) ?? 0,
-          lifetimeComments: commentsMap.get(l.articleId) ?? 0,
-        };
-      })
-      .sort((a, b) => b.qualifiedReads - a.qualifiedReads || b.articleViews - a.articleViews);
-
-    const total = mapped.length;
-    const items = mapped.slice((page - 1) * pageSize, page * pageSize);
+    const total = countRows[0]?.total ?? 0;
 
     return {
       range: { from: formatUtcDate(range.from), to: formatUtcDate(range.to), timezone: 'UTC' as const },
@@ -941,6 +983,8 @@ export class AnalyticsService {
         await tx.analyticsSession.deleteMany({ where: { lastActivityAt: { lt: cutoff } } });
       });
     }
+
+    await this.demand.pruneExpiredEvents(undefined, apply);
 
     return {
       cutoffDate: formatUtcDate(cutoff),

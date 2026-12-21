@@ -78,7 +78,15 @@ export type LoginResult =
   | { status: 'authenticated' | 'mfa_enrollment_required'; user: PublicUser }
   | { status: 'mfa_required'; challengeId: string };
 
-export type PageMeta = { page: number; pageSize: number; total: number };
+export type PageMeta = {
+  page: number;
+  pageSize: number;
+  total: number;
+  searchReceipt?: string | null;
+  activeCount?: number;
+  inactiveCount?: number;
+  dictionaryTotal?: number;
+};
 
 export type Topic = {
   id: string;

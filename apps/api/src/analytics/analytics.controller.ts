@@ -7,7 +7,8 @@ import { authError, unauthorized } from '../auth/http.js';
 import { RateLimitService } from '../auth/rate-limit.service.js';
 import { AppConfigService } from '../config/app-config.service.js';
 import { AnalyticsService } from './analytics.service.js';
-import { IngestAnalyticsEventDto, UpdateAnalyticsPreferenceDto } from './dto.js';
+import { IngestAnalyticsEventDto, IngestSearchDemandDto, UpdateAnalyticsPreferenceDto } from './dto.js';
+import { SearchDemandService } from './search-demand.service.js';
 
 const VISITOR_COOKIE = 'wq_aid';
 const SESSION_COOKIE = 'wq_asid';
@@ -37,6 +38,7 @@ function isOriginAllowed(req: AuthRequest, allowedOrigin: string): boolean {
 export class AnalyticsController {
   constructor(
     private readonly analytics: AnalyticsService,
+    private readonly demand: SearchDemandService,
     private readonly rateLimit: RateLimitService,
     private readonly config: AppConfigService,
   ) {}
@@ -96,6 +98,35 @@ export class AnalyticsController {
     }
 
     return { accepted: result.accepted, reason: result.reason };
+  }
+
+  @Public()
+  @OriginOnly()
+  @Post('analytics/search')
+  @HttpCode(202)
+  @ApiOperation({ summary: 'Record a consented, receipt-backed intentional search' })
+  async ingestSearch(@Req() req: AuthRequest, @Body() body: IngestSearchDemandDto) {
+    if (!isOriginAllowed(req, this.config.webOrigin)) {
+      throw authError(403, 'ORIGIN_NOT_ALLOWED', 'Request origin is not allowed');
+    }
+
+    const ip = req.ip ?? req.socket.remoteAddress ?? 'unknown';
+    this.rateLimit.consume('analytics-search', ip, INGEST_LIMIT_PER_MIN, 60);
+
+    if (readCookie(req, ACCESS_COOKIE) && !req.auth) {
+      throw unauthorized();
+    }
+
+    let analyticsEnabled: boolean | undefined;
+    if (req.auth?.userId) {
+      analyticsEnabled = (await this.analytics.getPreference(req.auth.userId)).analyticsEnabled;
+    }
+
+    return this.demand.ingest(body, {
+      userAgent: typeof req.headers['user-agent'] === 'string' ? req.headers['user-agent'] : undefined,
+      authenticatedUserId: req.auth?.userId,
+      analyticsEnabled,
+    });
   }
 
   @Get('me/analytics-preference')

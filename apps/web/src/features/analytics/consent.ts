@@ -87,6 +87,37 @@ async function postAnalyticsEvent(payload: AnalyticsEventPayload): Promise<Respo
   });
 }
 
+export async function sendSearchDemand(receipt: string): Promise<void> {
+  if (readAnalyticsConsent() !== 'granted' || !receipt) return;
+  const run = async () => {
+    if (readAnalyticsConsent() !== 'granted') return;
+    try {
+      const post = () =>
+        fetch('/api/v1/analytics/search', {
+          method: 'POST',
+          credentials: 'include',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({
+            eventId: createEventId(),
+            receipt,
+            consentGranted: true,
+          }),
+          keepalive: true,
+        });
+      let response = await post();
+      if (response.status === 401 && (await refreshClientSession())) {
+        if (readAnalyticsConsent() !== 'granted') return;
+        response = await post();
+      }
+      await response.arrayBuffer().catch(() => undefined);
+    } catch {
+      // Search must keep working if demand analytics fails.
+    }
+  };
+  ingestChain = ingestChain.then(run, run);
+  await ingestChain;
+}
+
 export async function sendAnalyticsEvent(payload: AnalyticsEventPayload): Promise<void> {
   if (readAnalyticsConsent() !== 'granted') return;
   const run = async () => {

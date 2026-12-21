@@ -136,8 +136,12 @@ export class PublicController {
   async search(@Query() query: PublicSearchQueryDto, @Req() request: AuthRequest) {
     this.limit(request);
     const paging = publicPaging(query);
-    const { total, ...result } = await this.searchService.search(query.q, paging, clientIp(request));
-    return new ResponseEnvelope(result, { ...paging, total });
+    const { total, searchReceipt, ...result } = await this.searchService.search(
+      query.q,
+      paging,
+      clientIp(request),
+    );
+    return new ResponseEnvelope(result, { ...paging, total, searchReceipt });
   }
 
   @Get('sitemap')

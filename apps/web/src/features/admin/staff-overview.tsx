@@ -1,6 +1,6 @@
 'use client';
 
-import { ChevronRight, FolderTree, Inbox, Shapes, ShieldAlert, ShieldCheck, Tags, UsersRound, type LucideIcon } from 'lucide-react';
+import { BarChart3, ChevronRight, FolderTree, Inbox, Search, Shapes, ShieldAlert, ShieldCheck, Tags, UsersRound, type LucideIcon } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { Link } from '@/i18n/navigation';
 import { useAuth } from '@/lib/auth/provider';
@@ -29,6 +29,12 @@ export function StaffOverview() {
   }
   if (hasPermission(user, 'tag.manage')) {
     modules.push({ href: '/admin/tags', icon: Tags, title: t('tagsCard'), body: t('tagsCardBody') });
+  }
+  if (hasPermission(user, 'analytics.read.aggregate')) {
+    modules.push({ href: '/admin/analytics', icon: BarChart3, title: t('analyticsCard'), body: t('analyticsCardBody') });
+  }
+  if (hasPermission(user, 'analytics.read.aggregate') || hasPermission(user, 'search.dictionary.manage')) {
+    modules.push({ href: '/admin/search', icon: Search, title: t('searchCard'), body: t('searchCardBody') });
   }
 
   return (

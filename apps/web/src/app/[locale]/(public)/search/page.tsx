@@ -8,6 +8,7 @@ import { StoryRow, authorHref } from '@/features/public/article-cards';
 import { pageMetadata, withSiteName } from '@/features/public/metadata';
 import { Pagination, SectionHeading } from '@/features/public/page-parts';
 // import { SEARCH_QUERY_MAX, SearchShell } from '@/features/public/search-shell';
+import { SearchDemandTracker } from '@/features/public/search-demand-tracker';
 import { SearchShell } from '@/features/public/search-shell';
 import { SEARCH_QUERY_MAX } from '@/features/public/search-state';
 import { Avatar } from '@/components/ui/avatar';
@@ -71,6 +72,12 @@ export default async function SearchPage({ params, searchParams }: Props) {
 
   return (
     <Container className="py-10 md:py-14">
+      <SearchDemandTracker
+        query={results?.items.query ?? q}
+        page={page}
+        receipt={typeof results?.meta.searchReceipt === 'string' ? results.meta.searchReceipt : null}
+        hasError={hasError}
+      />
       <SearchShell
         locale={locale}
         activeQuery={q}

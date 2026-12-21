@@ -3,10 +3,11 @@ import { Prisma } from '@witquarry/database';
 import { ARTICLE_LOCALE } from '../articles/article-access.js';
 import { RateLimitService } from '../auth/rate-limit.service.js';
 import { PrismaService } from '../database/prisma.service.js';
+import { SearchDemandService } from '../analytics/search-demand.service.js';
+import { SearchDictionaryService } from '../search/search-dictionary.service.js';
 import { PublicContentService, type Paging } from './public-content.service.js';
 import { LIVE_FROM, liveWhere } from './public-eligibility.js';
 import type { PublicSearch } from './public-views.js';
-import { expandSearchAliases } from './search-aliases.js';
 
 export const SEARCH_MAX_LENGTH = 100;
 const SEARCH_MIN_LENGTH = 2;
@@ -85,19 +86,25 @@ export class PublicSearchService {
     private readonly prisma: PrismaService,
     private readonly rateLimit: RateLimitService,
     private readonly content: PublicContentService,
+    private readonly dictionary: SearchDictionaryService,
+    private readonly demand: SearchDemandService,
   ) {}
 
-  async search(raw: string | undefined, paging: Paging, clientIp: string): Promise<PublicSearch & { total: number }> {
+  async search(
+    raw: string | undefined,
+    paging: Paging,
+    clientIp: string,
+  ): Promise<PublicSearch & { total: number; searchReceipt: string | null }> {
     const query = normalizeQuery(raw);
     if (!query) {
-      return { query, articles: [], authors: [], total: 0 };
+      return { query, articles: [], authors: [], total: 0, searchReceipt: null };
     }
     this.rateLimit.consume('public-search', clientIp, SEARCH_LIMIT, 60);
 
     const locale = ARTICLE_LOCALE;
     const lowerQuery = query.toLowerCase();
     const pattern = escapeLike(query);
-    const aliases = expandSearchAliases(query);
+    const aliases = await this.dictionary.expand(query, locale);
     const prefixTsQuery = buildPrefixTsQuery(query);
     const fuzzyTokens = extractFuzzyTokens(query);
 
@@ -239,6 +246,14 @@ export class PublicSearchService {
       this.content.cardsByIds(rows.map((row) => row.id)),
       this.content.authorSummaries(authors),
     ]);
-    return { query, articles, authors: authorSummaries, total: totals[0]?.total ?? 0 };
+    const total = totals[0]?.total ?? 0;
+    const hasResults = total > 0 || authorSummaries.length > 0;
+    return {
+      query,
+      articles,
+      authors: authorSummaries,
+      total,
+      searchReceipt: this.demand.issueReceipt(query, hasResults),
+    };
   }
 }

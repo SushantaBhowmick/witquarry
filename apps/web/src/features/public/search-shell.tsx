@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button';
 import {
   SEARCH_QUERY_MAX,
   buildSearchTarget,
+  markSearchIntent,
   normalizeSearchInput,
   shouldSkipSearchSubmit,
 } from './search-state';
@@ -77,11 +78,13 @@ export function SearchShell({
     ) {
       return;
     }
+    markSearchIntent(normalized);
     navigateSearch(normalized, hasError);
   }
 
   function handleRetry() {
     if (isPending) return;
+    markSearchIntent(activeQuery);
     navigateSearch(activeQuery, true);
   }
 
