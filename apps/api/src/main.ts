@@ -10,6 +10,8 @@ const app = await NestFactory.create<NestExpressApplication>(AppModule, {
   bufferLogs: true,
 });
 
+console.log(`working.`);
+
 configureApp(app);
 app.enableShutdownHooks();
 
