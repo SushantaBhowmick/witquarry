@@ -15,7 +15,7 @@ export const metadata: Metadata = {
 export function generateStaticParams() {
   return routing.locales.map((locale) => ({ locale }));
 }
-
+console.log('routing.locales', routing.locales);
 export default async function LocaleLayout({
   children,
   params,
