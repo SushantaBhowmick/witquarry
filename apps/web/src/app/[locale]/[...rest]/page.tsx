@@ -3,5 +3,6 @@ import { notFound } from 'next/navigation';
 export const instant = false;
 
 export default function CatchAllPage() {
+  console.log('CatchAllPage');
   notFound();
 }
